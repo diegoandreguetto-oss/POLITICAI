@@ -1,0 +1,203 @@
+"""Carga transacional, idempotente e reconciliada dos arquivos do TSE no PostgreSQL.
+
+Para cada CSV de UF dentro do ZIP:
+  1. registra a carga em ingestao_cargas (fica registrada mesmo se falhar);
+  2. copia as linhas válidas para uma tabela temporária (COPY, sem carregar tudo na memória);
+     linhas inválidas vão para ingestao_quarentena com o motivo;
+  3. numa única transação: atualiza eleições, municípios e candidatos, APAGA os dados
+     anteriores daquele conjunto/ano/UF e insere os novos (agregando linhas repetidas, ex.:
+     voto em trânsito);
+  4. reconcilia: soma da medida no arquivo (linhas válidas) == soma gravada no banco.
+     Se divergir, a transação é desfeita e a carga fica como 'falhou'.
+Reprocessar o mesmo arquivo produz o mesmo resultado (idempotente).
+
+Usa DATABASE_URL administrativa (dono das tabelas). Executar somente em ambiente confiável.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+import psycopg
+from psycopg import sql
+
+from .leitor import ADAPTADORES, Adaptador, LinhaInvalida, eleicao_de, ler_linhas, membros_csv, municipio_de
+
+log = logging.getLogger("politicai.ingestao")
+MAX_QUARENTENA_POR_ARQUIVO = 1000
+
+
+@dataclass
+class ResultadoCarga:
+    carga_id: int
+    uf: Optional[str]
+    arquivo: str
+    linhas_lidas: int = 0
+    linhas_carregadas: int = 0
+    linhas_quarentena: int = 0
+    total_arquivo: int = 0
+    total_banco: int = 0
+    status: str = "iniciada"
+    erro: Optional[str] = None
+    motivos: dict = field(default_factory=dict)
+
+
+def carregar_zip(conn: psycopg.Connection, conjunto: str, zip_path: Path, url: str, sha256: Optional[str],
+                 tamanho: Optional[int], ufs: Optional[set[str]] = None) -> list[ResultadoCarga]:
+    adaptador = ADAPTADORES[conjunto]
+    resultados = []
+    with zipfile.ZipFile(zip_path) as zf:
+        membros = membros_csv(zf, ufs)
+        if not membros:
+            raise RuntimeError(f"Nenhum CSV por UF encontrado em {zip_path.name} (filtro: {ufs or 'todas'}).")
+        for m in membros:
+            res = _carregar_membro(conn, adaptador, zf, m.nome, m.uf, url, sha256, tamanho)
+            log.info("%s %s: %s (%s lidas, %s carregadas, %s em quarentena)", conjunto, m.uf, res.status,
+                     res.linhas_lidas, res.linhas_carregadas, res.linhas_quarentena)
+            resultados.append(res)
+    return resultados
+
+
+def _carregar_membro(conn, ad: Adaptador, zf: zipfile.ZipFile, membro: str, uf: Optional[str],
+                     url: str, sha256: Optional[str], tamanho: Optional[int]) -> ResultadoCarga:
+    with conn.transaction():
+        carga_id = conn.execute(
+            """insert into public.ingestao_cargas (fonte, conjunto, uf, url, sha256, bytes, arquivo)
+               values ('TSE', %s, %s, %s, %s, %s, %s) returning id""",
+            (ad.conjunto, uf, url, sha256, tamanho, membro)).fetchone()[0]
+    res = ResultadoCarga(carga_id, uf, membro)
+    try:
+        with conn.transaction():
+            _executar(conn, ad, zf, membro, uf, res)
+        res.status = "concluida"
+    except Exception as exc:  # registra a falha e segue para a próxima UF
+        res.status, res.erro = "falhou", f"{type(exc).__name__}: {exc}"[:2000]
+        log.error("Falha na carga %s (%s): %s", carga_id, membro, res.erro)
+    with conn.transaction():
+        conn.execute(
+            """update public.ingestao_cargas set status = %s, erro = %s, linhas_lidas = %s,
+                      linhas_carregadas = %s, linhas_quarentena = %s, total_votos_arquivo = %s,
+                      total_votos_banco = %s, reconciliado = %s,
+                      concluida_em = case when %s = 'concluida' then now() end
+                where id = %s""",
+            (res.status, res.erro, res.linhas_lidas, res.linhas_carregadas, res.linhas_quarentena,
+             res.total_arquivo, res.total_banco, res.status == "concluida", res.status, carga_id))
+    return res
+
+
+def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga) -> None:
+    cols = ad.colunas
+    conn.execute(sql.SQL("create temp table stage (like public.{} including defaults) on commit drop")
+                 .format(sql.Identifier(ad.tabela)))
+    eleicoes: dict[tuple, dict] = {}
+    municipios: dict[int, dict] = {}
+    candidatos: dict[tuple, dict] = {}
+    anos: set[int] = set()
+    quarentena = []
+
+    copy_sql = sql.SQL("copy stage ({}) from stdin").format(sql.SQL(", ").join(map(sql.Identifier, cols)))
+    with conn.cursor().copy(copy_sql) as cp:
+        for linha, row in ler_linhas(zf, membro):
+            res.linhas_lidas += 1
+            try:
+                if "__erro__" in row:
+                    raise LinhaInvalida(row["__erro__"])
+                rec = ad.converter(row, uf)
+            except LinhaInvalida as exc:
+                res.linhas_quarentena += 1
+                motivo = str(exc)
+                res.motivos[motivo.split(":")[0]] = res.motivos.get(motivo.split(":")[0], 0) + 1
+                if len(quarentena) < MAX_QUARENTENA_POR_ARQUIVO:
+                    conteudo = row.get("__bruto__") if "__bruto__" in row else row
+                    quarentena.append((res.carga_id, linha, motivo[:500], json.dumps(conteudo, ensure_ascii=False)))
+                continue
+            cand = rec.pop("__candidato__", None)
+            if cand:
+                candidatos[(cand["ano"], cand["sq_candidato"])] = cand
+            k = (rec["ano"], rec["cd_eleicao"])
+            if k not in eleicoes:
+                eleicoes[k] = eleicao_de(row)
+            mun = municipio_de(row)
+            if mun and mun["cd_municipio_tse"] not in municipios:
+                municipios[mun["cd_municipio_tse"]] = mun
+            anos.add(rec["ano"])
+            res.total_arquivo += rec[ad.medida_reconciliacao] or 0
+            cp.write_row([rec.get(c) for c in cols])
+            res.linhas_carregadas += 1
+
+    if quarentena:
+        with conn.cursor() as cur:
+            cur.executemany("""insert into public.ingestao_quarentena (carga_id, linha, motivo, conteudo)
+                               values (%s, %s, %s, %s::jsonb)""", quarentena)
+    if not anos:
+        raise RuntimeError("Nenhuma linha válida no arquivo.")
+    if len(anos) > 1:
+        raise RuntimeError(f"Arquivo mistura anos: {sorted(anos)}")
+    ano = anos.pop()
+    conn.execute("update public.ingestao_cargas set ano = %s where id = %s", (ano, res.carga_id))
+
+    _upsert_dimensoes(conn, eleicoes, municipios, candidatos, res.carga_id)
+
+    # Substitui os dados anteriores deste conjunto/ano/UF.
+    conn.execute(sql.SQL("delete from public.{} where ano = %s and sg_uf = %s").format(sql.Identifier(ad.tabela)),
+                 (ano, uf))
+    agrega = [sql.SQL("sum({c})::int").format(c=sql.Identifier(c)) for c in ad.medidas]
+    agrega += [sql.SQL("max({c})").format(c=sql.Identifier(c)) for c in ad.extras]
+    conn.execute(
+        sql.SQL("insert into public.{t} ({cols}, carga_id) select {chave}, {agrega}, %s from stage group by {chave}")
+        .format(t=sql.Identifier(ad.tabela), cols=sql.SQL(", ").join(map(sql.Identifier, cols)),
+                chave=sql.SQL(", ").join(map(sql.Identifier, ad.chave)), agrega=sql.SQL(", ").join(agrega)),
+        (res.carga_id,))
+
+    res.total_banco = conn.execute(
+        sql.SQL("select coalesce(sum({m}), 0) from public.{t} where ano = %s and sg_uf = %s")
+        .format(m=sql.Identifier(ad.medida_reconciliacao), t=sql.Identifier(ad.tabela)), (ano, uf)).fetchone()[0]
+    if res.total_banco != res.total_arquivo:
+        raise RuntimeError(f"Reconciliação falhou: arquivo={res.total_arquivo} banco={res.total_banco}")
+
+    conn.execute("""update public.ingestao_cargas set status = 'substituida'
+                     where conjunto = %s and ano = %s and uf = %s and status = 'concluida' and id <> %s""",
+                 (ad.conjunto, ano, uf, res.carga_id))
+
+
+def _upsert_dimensoes(conn, eleicoes: dict, municipios: dict, candidatos: dict, carga_id: int) -> None:
+    with conn.cursor() as cur:
+        cur.executemany(
+            """insert into public.eleicoes (ano, cd_eleicao, ds_eleicao, cd_tipo_eleicao, nm_tipo_eleicao,
+                                            tp_abrangencia, dt_eleicao)
+               values (%(ano)s, %(cd_eleicao)s, %(ds_eleicao)s, %(cd_tipo_eleicao)s, %(nm_tipo_eleicao)s,
+                       %(tp_abrangencia)s, %(dt_eleicao)s)
+               on conflict (ano, cd_eleicao) do update set
+                 ds_eleicao = excluded.ds_eleicao,
+                 cd_tipo_eleicao = coalesce(excluded.cd_tipo_eleicao, public.eleicoes.cd_tipo_eleicao),
+                 nm_tipo_eleicao = coalesce(excluded.nm_tipo_eleicao, public.eleicoes.nm_tipo_eleicao),
+                 tp_abrangencia = coalesce(excluded.tp_abrangencia, public.eleicoes.tp_abrangencia),
+                 dt_eleicao = coalesce(excluded.dt_eleicao, public.eleicoes.dt_eleicao)""",
+            list(eleicoes.values()))
+        cur.executemany(
+            """insert into public.municipios_tse (cd_municipio_tse, uf, nome) values (%(cd_municipio_tse)s, %(uf)s, %(nome)s)
+               on conflict (cd_municipio_tse) do update set nome = excluded.nome, uf = excluded.uf, atualizado_em = now()""",
+            list(municipios.values()))
+        if candidatos:
+            lista = [c | {"carga_id": carga_id} for c in candidatos.values()]
+            cur.executemany(
+                """insert into public.candidatos (ano, sq_candidato, cd_eleicao, sg_uf, sg_ue, nm_ue, cd_cargo,
+                       nr_candidato, nm_candidato, nm_urna_candidato, nm_social_candidato, nr_partido, sg_partido,
+                       nm_partido, ds_situacao_candidatura, nm_busca, carga_id)
+                   values (%(ano)s, %(sq_candidato)s, %(cd_eleicao)s, %(sg_uf)s, %(sg_ue)s, %(nm_ue)s, %(cd_cargo)s,
+                       %(nr_candidato)s, %(nm_candidato)s, %(nm_urna_candidato)s, %(nm_social_candidato)s,
+                       %(nr_partido)s, %(sg_partido)s, %(nm_partido)s, %(ds_situacao_candidatura)s, %(nm_busca)s,
+                       %(carga_id)s)
+                   on conflict (ano, sq_candidato) do update set
+                     cd_eleicao = excluded.cd_eleicao, sg_uf = excluded.sg_uf, sg_ue = excluded.sg_ue,
+                     nm_ue = excluded.nm_ue, cd_cargo = excluded.cd_cargo, nr_candidato = excluded.nr_candidato,
+                     nm_candidato = excluded.nm_candidato, nm_urna_candidato = excluded.nm_urna_candidato,
+                     nm_social_candidato = excluded.nm_social_candidato, nr_partido = excluded.nr_partido,
+                     sg_partido = excluded.sg_partido, nm_partido = excluded.nm_partido,
+                     ds_situacao_candidatura = excluded.ds_situacao_candidatura, nm_busca = excluded.nm_busca,
+                     carga_id = excluded.carga_id""",
+                lista)
