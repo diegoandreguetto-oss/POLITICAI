@@ -24,6 +24,11 @@ class Settings:
     statement_timeout_ms: int = field(
         default_factory=lambda: int(os.environ.get("STATEMENT_TIMEOUT_MS", "20000"))
     )
+    # true quando o banco fica no próprio servidor (Oracle) e o login no Supabase:
+    # a API espelha (id, e-mail) do usuário já validado em auth.users do banco local.
+    auth_users_sync: bool = field(
+        default_factory=lambda: os.environ.get("AUTH_USERS_SYNC", "false").lower() in ("1", "true", "sim")
+    )
 
 
 def get_settings() -> Settings:

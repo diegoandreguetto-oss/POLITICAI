@@ -60,6 +60,13 @@ VOTOS = [
 ]
 
 
+def banco_indisponivel(exc: Exception) -> None:
+    """No CI o banco é obrigatório: falha em vez de pular os testes de segurança."""
+    if os.environ.get("CI"):
+        pytest.fail(f"PostgreSQL de teste indisponível no CI: {exc}")
+    pytest.skip(f"PostgreSQL de teste indisponível: {exc}")
+
+
 def _apply(conn: psycopg.Connection, path: Path) -> None:
     conn.execute(path.read_text(encoding="utf-8"))
 
@@ -69,7 +76,7 @@ def db_url() -> str:
     try:
         admin = psycopg.connect(ADMIN_URL, autocommit=True, connect_timeout=5)
     except psycopg.OperationalError as exc:
-        pytest.skip(f"PostgreSQL de teste indisponível: {exc}")
+        banco_indisponivel(exc)
     admin.execute(f"drop database if exists {TEST_DB} with (force)")
     admin.execute(f"create database {TEST_DB}")
     admin.close()

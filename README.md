@@ -8,7 +8,8 @@ consulta dados dessa UF (garantido na API **e** no PostgreSQL com RLS).
 - **API**: FastAPI / Python 3.13 (`backend/app/`)
 - **Banco e login**: Supabase (PostgreSQL + Supabase Auth), migrações em `supabase/migrations/`
 - **Ingestão TSE/IBGE**: `python -m ingestion` (`backend/ingestion/`)
-- **Publicação**: Render (`render.yaml`) — passo a passo em [docs/GUIA_PUBLICACAO_WINDOWS.md](docs/GUIA_PUBLICACAO_WINDOWS.md)
+- **Publicação recomendada**: Oracle Cloud *Always Free* — dados no PostgreSQL da própria máquina, Supabase só para login. Instalação com um comando (`sudo bash deploy/oracle/instalar.sh`); passo a passo em [docs/GUIA_ORACLE_WINDOWS.md](docs/GUIA_ORACLE_WINDOWS.md)
+- **Alternativa**: Render + banco Supabase (`render.yaml`) — [docs/GUIA_PUBLICACAO_WINDOWS.md](docs/GUIA_PUBLICACAO_WINDOWS.md). Atenção: os dados nacionais não cabem no Supabase gratuito (500 MB)
 
 ## Estado atual (sem exageros)
 
@@ -23,6 +24,8 @@ consulta dados dessa UF (garantido na API **e** no PostgreSQL com RLS).
 | Relatórios CSV/XLSX/PDF com UF, filtros, fonte e data | sim | sim | não | não |
 | Administração (usuários, bloqueio, troca de UF, auditoria, cargas) | sim | sim (API) | não | não |
 | Ingestão TSE munzona (candidato, partido, detalhe) e seção; IBGE | sim | sim, com arquivos **sintéticos** no layout do TSE | **não**: o ambiente de desenvolvimento não alcança os servidores do TSE/IBGE | não |
+| Modo banco local (Oracle): espelho de `auth.users`, migrações versionadas (`backend/migrar.py --local`), dono sem superusuário | sim | sim (testes automatizados) | — | não |
+| Instalador Oracle (`deploy/oracle/instalar.sh`): Postgres, API, site, HTTPS (Caddy), serviços, backup diário | sim | sim, em Ubuntu 24.04 simulado: migrações, build, API e site respondendo; HTTPS/firewall/systemd **não** testados | — | não |
 | CI (GitHub Actions) | sim | — | — | — |
 
 **Ainda não feito:** mapas, comparação histórica, bairros (só com fonte geográfica verificável),

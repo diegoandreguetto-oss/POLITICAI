@@ -78,7 +78,8 @@ def create_app(settings: Optional[Settings] = None,
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if app.state.db is None:
-            app.state.db = Database(settings.database_url, settings.statement_timeout_ms)
+            app.state.db = Database(settings.database_url, settings.statement_timeout_ms,
+                                    sync_auth_users=settings.auth_users_sync)
         if app.state.verifier is None:
             app.state.verifier = SupabaseTokenVerifier(settings)
         app.state.db.open()
