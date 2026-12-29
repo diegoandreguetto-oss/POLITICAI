@@ -1,0 +1,30 @@
+# Segredos: NUNCA versionar
+.env
+.env.*
+!.env.example
+!.env.local.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Next
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Dados baixados do TSE/IBGE e dumps
+*.zip
+*.csv
+*.dump
+*.sql.gz
+dados/
+
+# Sistema
+.DS_Store
+Thumbs.db
