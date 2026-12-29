@@ -246,3 +246,13 @@ def test_enderecos_oficiais():
         "/eleitorado_locais_votacao/eleitorado_local_votacao_2012.zip")
     assert len(fontes.ufs_publicadas(2022)) == 28 and "BR" in fontes.ufs_publicadas(2022, {"PR"})
     assert len(fontes.ufs_publicadas(2024)) == 26 and fontes.ufs_publicadas(2024, {"DF"}) == []
+
+
+def test_lista_todos_os_municipios_da_uf(client, db_url):
+    with psycopg.connect(db_url, autocommit=True) as conn:
+        conn.execute("insert into public.municipios_tse (cd_municipio_tse, uf, nome) "
+                     "select 900000 + i, 'PR', 'TESTE ' || i from generate_series(1, 399) i")
+        try:
+            assert len(client.get("/municipios", headers=auth("pr")).json()) >= 399
+        finally:
+            conn.execute("delete from public.municipios_tse where cd_municipio_tse > 900000")

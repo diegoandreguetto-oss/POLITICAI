@@ -67,7 +67,7 @@ def listar_cargos(conn) -> list[dict]:
     return conn.execute("select cd_cargo, ds_cargo, sistema from public.cargos order by cd_cargo").fetchall()
 
 
-def listar_municipios(conn, uf: str, busca: Optional[str], limit: int = 100) -> list[dict]:
+def listar_municipios(conn, uf: str, busca: Optional[str], limit: int = 1000) -> list[dict]:
     return conn.execute(
         """select cd_municipio_tse, nome, uf::text as uf, codigo_ibge
              from public.municipios_tse
