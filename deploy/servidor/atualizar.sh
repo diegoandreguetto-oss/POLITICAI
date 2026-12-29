@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # POLITIC AI - atualiza o servidor com a versão mais recente do GitHub.
-# Uso (no servidor, na pasta do projeto, SEM sudo):  bash deploy/oracle/atualizar.sh
+# Uso (no servidor, na pasta do projeto, SEM sudo):  bash deploy/servidor/atualizar.sh
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_DIR}"

@@ -8,7 +8,7 @@ consulta dados dessa UF (garantido na API **e** no PostgreSQL com RLS).
 - **API**: FastAPI / Python 3.13 (`backend/app/`)
 - **Banco e login**: Supabase (PostgreSQL + Supabase Auth), migrações em `supabase/migrations/`
 - **Ingestão TSE/IBGE**: `python -m ingestion` (`backend/ingestion/`)
-- **Publicação recomendada**: Oracle Cloud *Always Free* — dados no PostgreSQL da própria máquina, Supabase só para login. Instalação com um comando (`sudo bash deploy/oracle/instalar.sh`); passo a passo em [docs/GUIA_ORACLE_WINDOWS.md](docs/GUIA_ORACLE_WINDOWS.md)
+- **Publicação**: numa máquina com Ubuntu (notebook antigo em casa ou Oracle Cloud *Always Free*) — dados no PostgreSQL da própria máquina, Supabase só para login, site em `/` e API em `/api` no mesmo endereço. Instalação com um comando (`sudo bash deploy/servidor/instalar.sh`), com acesso por Tailscale, Cloudflare Tunnel, domínio próprio ou só rede local. Passo a passo: [notebook](docs/GUIA_NOTEBOOK_WINDOWS.md) ou [Oracle](docs/GUIA_ORACLE_WINDOWS.md)
 - **Alternativa**: Render + banco Supabase (`render.yaml`) — [docs/GUIA_PUBLICACAO_WINDOWS.md](docs/GUIA_PUBLICACAO_WINDOWS.md). Atenção: os dados nacionais não cabem no Supabase gratuito (500 MB)
 
 ## Estado atual (sem exageros)
@@ -27,7 +27,7 @@ consulta dados dessa UF (garantido na API **e** no PostgreSQL com RLS).
 | Candidaturas e bens declarados (sem CPF/título/e-mail), perfil do eleitorado, comparecimento por perfil, pesquisas eleitorais registradas | sim | **sim, com os arquivos oficiais** do PR, 2012–2026 (eleitorado/comparecimento: 2012, 2018, 2022, 2024), somas reconciliadas | não | não |
 | Prestação de contas de candidatos: receitas e despesas contratadas linha a linha (sem CPF de pessoa física), layouts 2012–2016 e 2018+ | sim | **sim, com os arquivos oficiais** do PR: 2012, 2014, 2016, 2020, 2022, 2024, 2026 (2018 usa o mesmo layout de 2020+, não testado à parte) | não | não |
 | Modo banco local (Oracle): espelho de `auth.users`, migrações versionadas (`backend/migrar.py --local`), dono sem superusuário | sim | sim (testes automatizados) | — | não |
-| Instalador Oracle (`deploy/oracle/instalar.sh`): Postgres, API, site, HTTPS (Caddy), serviços, backup diário | sim | sim, em Ubuntu 24.04 simulado: migrações, build, API e site respondendo; HTTPS/firewall/systemd **não** testados | — | não |
+| Instalador (`deploy/servidor/instalar.sh`): Postgres, API, site, Caddy, serviços, backup diário; notebook (tampa fechada, swap), Tailscale/Cloudflare/domínio/local | sim | sim, em Ubuntu 24.04 simulado no modo local: migrações, build, site e `/api` respondendo pelo Caddy; configs de túnel e domínio validadas. Notebook real, Tailscale, Cloudflare, HTTPS e systemd **não** testados | — | não |
 | CI (GitHub Actions) | sim | — | — | — |
 
 **Ainda não feito:** telas para os novos conjuntos (candidaturas, bens, eleitorado, pesquisas: os dados já ficam no banco com RLS por UF), boletins de urna (repetem os votos por seção), mapas, comparação histórica, bairros (só com fonte geográfica verificável),

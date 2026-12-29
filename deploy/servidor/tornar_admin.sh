@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # POLITIC AI - torna administrador o usuário com este e-mail.
 # A pessoa precisa ter entrado no site pelo menos uma vez antes.
-# Uso (no servidor, na pasta do projeto, SEM sudo):  bash deploy/oracle/tornar_admin.sh voce@exemplo.com
+# Uso (no servidor, na pasta do projeto, SEM sudo):  bash deploy/servidor/tornar_admin.sh voce@exemplo.com
 set -euo pipefail
 EMAIL="${1:-}"
-[[ "${EMAIL}" == *@* ]] || { echo "Uso: bash deploy/oracle/tornar_admin.sh voce@exemplo.com" >&2; exit 1; }
+[[ "${EMAIL}" == *@* ]] || { echo "Uso: bash deploy/servidor/tornar_admin.sh voce@exemplo.com" >&2; exit 1; }
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_DIR}/backend"
 set -a; . ./.env; set +a

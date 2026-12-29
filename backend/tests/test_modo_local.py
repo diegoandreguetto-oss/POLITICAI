@@ -1,6 +1,6 @@
 """Modo "banco no próprio servidor" (Oracle): login no Supabase, dados neste PostgreSQL.
 
-Reproduz o que deploy/oracle/instalar.sh faz: papéis criados pelo superusuário, banco com
+Reproduz o que deploy/servidor/instalar.sh faz: papéis criados pelo superusuário, banco com
 DONO SEM SUPERUSUÁRIO, migrações aplicadas por migrar.py --local, API espelhando usuários."""
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from psycopg.rows import dict_row
 from conftest import ADMIN_URL, FakeVerifier, banco_indisponivel
 from migrar import migrar
 
-PAPEIS = Path(__file__).resolve().parents[2] / "deploy" / "oracle" / "papeis.sql"
+PAPEIS = Path(__file__).resolve().parents[2] / "deploy" / "servidor" / "papeis.sql"
 DB, DONO, SENHA = "politicai_local_teste", "politicai_local_dono", "senha_de_teste_local"
 NOVO = uuid.UUID("00000000-0000-0000-0000-0000000000c1")
 OUTRO = uuid.UUID("00000000-0000-0000-0000-0000000000c2")

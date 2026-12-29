@@ -110,16 +110,19 @@ token (nada aparece enquanto cola, é normal).
 ## Parte 5 — Instalar tudo com um comando
 
 ```bash
-sudo bash deploy/oracle/instalar.sh
+sudo bash deploy/servidor/instalar.sh
 ```
 
 O instalador pergunta:
 
-1. Domínio do site (ex.: `politicai.com.br`)
-2. Domínio da API (ex.: `api.politicai.com.br`)
-3. Project URL do Supabase
-4. Chave anon/publishable do Supabase
-5. Seu e-mail (avisos do certificado HTTPS)
+1. Como o site será acessado: digite `3` (**dominio**, seu domínio apontando para o IP do servidor)
+2. Domínio do site (ex.: `politicai.com.br`). A API fica no mesmo endereço, em `/api`
+3. Seu e-mail (avisos do certificado HTTPS)
+4. Project URL do Supabase
+5. Chave anon/publishable do Supabase
+
+Sem domínio? Digite `1` (**tailscale**): o instalador cria um endereço `https://...ts.net`
+gratuito. Veja a Parte 6 do [guia do notebook](GUIA_NOTEBOOK_WINDOWS.md).
 
 Depois ele, sozinho: atualiza o Ubuntu; instala PostgreSQL, Python, Node.js 22 e
 Caddy (HTTPS automático); cria o banco com senha aleatória; aplica as migrações
@@ -138,11 +141,9 @@ Pode rodar o instalador de novo sem medo: ele reaproveita as respostas e a senha
 ## Parte 6 — Domínio, HTTPS e Supabase
 
 1. No site onde o domínio foi comprado (ex.: registro.br → **DNS → Editar zona**),
-   crie dois registros **A**:
-   - `politicai.com.br` → IP do servidor
-   - `api.politicai.com.br` → IP do servidor
+   crie um registro **A**: `politicai.com.br` → IP do servidor.
 2. Aguarde de 5 minutos a algumas horas. Teste no navegador:
-   `https://api.politicai.com.br/health` deve mostrar `{"status":"ok"}`.
+   `https://politicai.com.br/api/health` deve mostrar `{"status":"ok"}`.
    O cadeado do HTTPS aparece sozinho (Caddy + Let's Encrypt).
 3. No Supabase → **Authentication → URL Configuration**:
    - **Site URL:** `https://politicai.com.br`
@@ -157,7 +158,7 @@ Pode rodar o instalador de novo sem medo: ele reaproveita as respostas e a senha
 
    ```bash
    cd ~/POLITICAI
-   bash deploy/oracle/tornar_admin.sh seu@email.com
+   bash deploy/servidor/tornar_admin.sh seu@email.com
    ```
 
    Saia e entre de novo no site.
@@ -168,7 +169,7 @@ Teste primeiro com um ano e uma UF:
 
 ```bash
 cd ~/POLITICAI
-bash deploy/oracle/carregar_dados.sh 2024 PR
+bash deploy/servidor/carregar_dados.sh 2024 PR
 tail -f ~/politicai_carga.log
 ```
 
@@ -176,7 +177,7 @@ tail -f ~/politicai_carga.log
 confira no site. Depois carregue tudo (todas as UFs, 2012 a 2026):
 
 ```bash
-bash deploy/oracle/carregar_dados.sh
+bash deploy/servidor/carregar_dados.sh
 ```
 
 Pode fechar o PowerShell: roda no servidor e leva horas. A carga é idempotente:
@@ -217,7 +218,7 @@ carregue só as UFs que precisar, com `--conjunto votacao_secao --ufs PR`.
 
 ```bash
 cd ~/POLITICAI
-sudo bash deploy/oracle/atualizar.sh
+sudo bash deploy/servidor/atualizar.sh
 ```
 
 Baixa o código, aplica migrações novas, recompila e reinicia. Se o token do GitHub

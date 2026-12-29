@@ -20,7 +20,9 @@ async function token(): Promise<string> {
 type Params = Record<string, string | number | boolean | null | undefined>;
 
 function montarUrl(caminho: string, params?: Params): string {
-  const u = new URL(API + caminho);
+  // API pode ser absoluta (https://api.exemplo.com) ou relativa ao site ("/api", servidor único).
+  const base = typeof window !== "undefined" ? window.location.origin : "http://localhost";
+  const u = new URL(API + caminho, base);
   for (const [k, v] of Object.entries(params || {})) {
     if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, String(v));
   }
