@@ -193,8 +193,8 @@ O que é carregado (tudo do portal de dados abertos do TSE, 2012 a 2026):
 | `pesquisas` | pesquisas eleitorais registradas (empresa, período, entrevistados, valor, metodologia) |
 | `contas` | prestação de contas dos candidatos: cada receita (doador, origem, valor) e despesa contratada (fornecedor, tipo, valor). CPF de pessoas físicas **não** é gravado |
 
-Espaço estimado no banco para todas as UFs, 2012 a 2026: cerca de 30 a 40 GB (estimativa feita a
-partir do Paraná, que ocupou 1,9 GB). Cabe no disco de 150 GB sugerido na Parte 2. Os downloads
+Espaço estimado no banco para todas as UFs, 2012 a 2026: cerca de 45 a 60 GB (estimativa feita a
+partir do Paraná, que ocupou 1,9 GB, mais votos por seção e fotos). Cabe no disco de 150 GB sugerido na Parte 2. Os downloads
 são apagados depois de cada carga.
 
 Para carregar só um grupo (ex.: os candidatos de 2024 no PR):
@@ -204,8 +204,9 @@ cd ~/POLITICAI/backend && set -a && . ./.env && set +a
 .venv/bin/python -m ingestion tse --conjunto candidatos --anos 2024 --ufs PR
 ```
 
-Votos por seção eleitoral (`votacao_secao`) são muito grandes e ficam de fora do padrão:
-carregue só as UFs que precisar, com `--conjunto votacao_secao --ufs PR`.
+Os votos por seção, os locais de votação com bairro (`--conjunto secoes`) e as fotos dos candidatos
+(`--conjunto fotos`) entram na carga completa. São cerca de 52 GB de downloads, apagados à medida que
+são importados, e somam uns 15 GB no banco.
 
 > Boletins de urna não são importados: são cerca de 14 GB compactados (uns 100 GB de texto) e
 > repetem os votos por seção, que já podem ser carregados com `votacao_secao`.

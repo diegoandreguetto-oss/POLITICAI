@@ -3,10 +3,34 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Protegido, useMe } from "@/components/Sessao";
+import { Foto, useFotos } from "@/components/Foto";
 import { apiGet, baixarRelatorio, fmt } from "@/lib/api";
 
 type Aba = "candidatos" | "ranking" | "partidos" | "totais";
 const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+
+type Eleicao = { ano: number; cd_eleicao: number; ds_eleicao: string; turno2?: number };
+
+/** O TSE usa um código de eleição por turno. Junta os dois turnos da eleição ordinária em um item só. */
+function juntarTurnos(lista: any[]): Eleicao[] {
+  const saida: Eleicao[] = [];
+  const porNome = new Map<string, Eleicao>();
+  const emOrdem = [...lista].sort((a, b) =>
+    b.ano - a.ano || String(a.dt_eleicao || "").localeCompare(String(b.dt_eleicao || "")) || a.cd_eleicao - b.cd_eleicao);
+  for (const e of emOrdem) {
+    const chave = `${e.ano}|${String(e.ds_eleicao).toUpperCase()}`;
+    const ordinaria = /^elei..o ordin/i.test(e.nm_tipo_eleicao || "");
+    const primeira = porNome.get(chave);
+    if (ordinaria && primeira && !primeira.turno2) {
+      primeira.turno2 = e.cd_eleicao;
+      continue;
+    }
+    const item: Eleicao = { ano: e.ano, cd_eleicao: e.cd_eleicao, ds_eleicao: e.ds_eleicao };
+    if (ordinaria) porNome.set(chave, item);
+    saida.push(item);
+  }
+  return saida;
+}
 
 export default function Pesquisa() {
   return (
@@ -18,7 +42,7 @@ export default function Pesquisa() {
 
 function Conteudo() {
   const me = useMe();
-  const [eleicoes, setEleicoes] = useState<any[]>([]);
+  const [eleicoes, setEleicoes] = useState<Eleicao[]>([]);
   const [cargos, setCargos] = useState<any[]>([]);
   const [municipios, setMunicipios] = useState<any[]>([]);
   const [ufAdmin, setUfAdmin] = useState(me.uf || "SP");
@@ -33,7 +57,8 @@ function Conteudo() {
 
   useEffect(() => {
     Promise.all([apiGet("/eleicoes", escopo), apiGet("/cargos", escopo), apiGet("/municipios", escopo)])
-      .then(([e, c, m]) => {
+      .then(([lista, c, m]) => {
+        const e = juntarTurnos(lista);
         setEleicoes(e);
         setCargos(c);
         setMunicipios(m);
@@ -48,7 +73,9 @@ function Conteudo() {
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   function params(extra: Record<string, string | number> = {}) {
-    return { ...escopo, ...f, ...extra };
+    const el = eleicoesDoAno.find((e) => String(e.cd_eleicao) === f.cd_eleicao);
+    const cd = f.turno === "2" && el?.turno2 ? String(el.turno2) : f.cd_eleicao;
+    return { ...escopo, ...f, cd_eleicao: cd, ...extra };
   }
 
   async function buscar(e?: FormEvent, pagina = 1) {
@@ -160,6 +187,7 @@ function linkCandidato(ano: any, sq: any, escopo: Record<string, string>) {
 }
 
 function TabelaCandidatos({ d, pagina, ir, escopo }: any) {
+  const fotos = useFotos(d.itens[0]?.ano ?? null, d.itens.map((c: any) => c.sq_candidato), escopo.uf);
   return (
     <div className="cartao">
       <p className="pequeno">Votos do turno {d.turno} apurados na UF {d.escopo_uf}.</p>
@@ -167,7 +195,7 @@ function TabelaCandidatos({ d, pagina, ir, escopo }: any) {
         <thead><tr><th>Nome de urna</th><th>Número</th><th>Partido</th><th>Cargo</th><th>Unidade</th><th className="num">Votos na UF</th><th>Situação</th></tr></thead>
         <tbody>{d.itens.map((c: any) => (
           <tr key={c.sq_candidato}>
-            <td><Link href={linkCandidato(c.ano, c.sq_candidato, escopo)}>{c.nm_urna_candidato}</Link></td>
+            <td><Link className="com-foto" href={linkCandidato(c.ano, c.sq_candidato, escopo)}><Foto src={fotos[c.sq_candidato]} nome={c.nm_urna_candidato} />{c.nm_urna_candidato}</Link></td>
             <td>{c.nr_candidato}</td><td>{c.sg_partido}</td><td>{c.ds_cargo}</td><td>{c.nm_ue || c.sg_ue}</td>
             <td className="num">{fmt(c.votos)}</td><td>{c.situacao || "–"}</td>
           </tr>))}
@@ -179,6 +207,7 @@ function TabelaCandidatos({ d, pagina, ir, escopo }: any) {
 }
 
 function TabelaRanking({ d, pagina, ir, ano, escopo }: any) {
+  const fotos = useFotos(ano, d.itens.map((i: any) => i.sq_candidato), escopo.uf);
   const max = Math.max(1, ...d.itens.map((i: any) => Number(i.votos)));
   return (
     <div className="cartao">
@@ -188,7 +217,7 @@ function TabelaRanking({ d, pagina, ir, ano, escopo }: any) {
         <tbody>{d.itens.map((i: any) => (
           <tr key={i.sq_candidato}>
             <td>{i.posicao}</td>
-            <td><Link href={linkCandidato(ano, i.sq_candidato, escopo)}>{i.nm_urna_candidato}</Link></td>
+            <td><Link className="com-foto" href={linkCandidato(ano, i.sq_candidato, escopo)}><Foto src={fotos[i.sq_candidato]} nome={i.nm_urna_candidato} />{i.nm_urna_candidato}</Link></td>
             <td>{i.nr_candidato}</td><td>{i.sg_partido}</td><td className="num">{fmt(i.votos)}</td>
             <td className="num">{i.pct_votos_nominais ?? "–"}</td>
             <td><div className="barra" style={{ width: `${(100 * Number(i.votos)) / max}%` }} /></td>

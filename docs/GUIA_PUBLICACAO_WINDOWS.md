@@ -179,8 +179,8 @@ python -m ingestion ibge
   lidas, carregadas, em quarentena (linhas inválidas, com o motivo) e a **reconciliação**
   (soma de votos no arquivo = soma gravada no banco).
 - Rodar o mesmo comando de novo **substitui** os dados daquele ano/UF (não duplica).
-- Votação por **seção** é muito grande; carregue só quando precisar e por UF:
-  `python -m ingestion tse --conjunto votacao_secao --anos 2022 --ufs PR`.
+- Votação por **seção** com bairros e **fotos** entram em `todos`. Para carregar só essas partes:
+  `python -m ingestion tse --conjunto secoes --anos 2022 --ufs PR` (ou `--conjunto fotos`).
 - Os downloads usam a pasta temporária do Windows e são apagados ao final
   (use `--pasta C:\dados_tse --manter-arquivos` para guardar).
 

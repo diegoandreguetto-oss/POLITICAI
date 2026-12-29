@@ -116,7 +116,7 @@ def test_bens_e_pesquisa_br_vazio(adm, tmp_path):
 def test_grupos_e_catalogo():
     assert set(fontes.GRUPOS["todos"]) >= {"consulta_cand", "perfil_eleitorado", "pesquisa_eleitoral",
                                            "votacao_candidato_munzona"}
-    assert "votacao_secao" not in fontes.GRUPOS["todos"]
+    assert {"votacao_secao", "eleitorado_local_votacao", "foto_cand"} <= set(fontes.GRUPOS["todos"])
     assert fontes.url_padrao("perfil_comparecimento_abstencao", 2024).endswith(
         "/perfil_comparecimento_abstencao/perfil_comparecimento_abstencao_2024.zip")
 
