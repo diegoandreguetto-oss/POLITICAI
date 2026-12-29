@@ -147,3 +147,48 @@ def test_ibge_validacao_e_vinculo(adm):
     ruim = [{"id": 4100001, "nome": "X", "microrregiao": {"mesorregiao": {"UF": {"sigla": "SC"}}}}]
     with pytest.raises(ValueError):
         ibge.validar_municipios(ruim, codigos)
+
+
+def test_arquivo_br_carrega_presidente_sem_apagar_a_uf(adm, tmp_path):
+    """Eleição geral: o ZIP do TSE traz "_BR.csv" com os votos para presidente de todas as UFs
+    (e do exterior, ZZ); os arquivos por UF não trazem presidente. Nenhum deve apagar o outro."""
+    caminho = _zip(tmp_path, {
+        "votacao_candidato_munzona_2018_BR.csv": [
+            _linha("AC", 1392, "RIO BRANCO", 1, 1, 90001, 17, "PRESIDENTE UM", 300),
+            _linha("RR", 3018, "BOA VISTA", 1, 1, 90001, 17, "PRESIDENTE UM", 200),
+            _linha("ZZ", 29539, "LISBOA", 1, 1, 90001, 17, "PRESIDENTE UM", 7),
+            _linha("RR", 3018, "BOA VISTA", 1, 3, 90009, 99, "GOVERNADOR NO ARQUIVO BR", 1),  # -> quarentena
+        ],
+        "votacao_candidato_munzona_2018_AC.csv": [
+            _linha("AC", 1392, "RIO BRANCO", 1, 3, 91001, 10, "GOVERNADOR ACRE", 40),
+            _linha("AC", 1392, "RIO BRANCO", 1, 1, 90001, 17, "PRESIDENTE FORA DO BR", 5),  # -> quarentena
+        ],
+    })
+    url = "https://cdn.tse.jus.br/x.zip"
+
+    def soma(uf, cargo):
+        return adm.execute("""select coalesce(sum(qt_votos_nominais), 0) from public.votos_candidato_munzona
+                               where ano = 2018 and sg_uf = %s and cd_cargo = %s""", (uf, cargo)).fetchone()[0]
+
+    res = {r.uf: r for r in carregar_zip(adm, "votacao_candidato_munzona", caminho, url, None, None)}
+    assert set(res) == {"AC", "BR"}
+    assert all(r.status == "concluida" for r in res.values()), [r.erro for r in res.values()]
+    assert res["BR"].total_arquivo == res["BR"].total_banco == 507 and res["BR"].linhas_quarentena == 1
+    assert res["AC"].linhas_quarentena == 1
+    # O arquivo da UF (carregado depois do BR, em ordem alfabética) não apagou o presidente do AC.
+    assert (soma("AC", 1), soma("RR", 1), soma("ZZ", 1), soma("AC", 3)) == (300, 200, 7, 40)
+    assert adm.execute("select sg_uf from public.candidatos where ano = 2018 and sq_candidato = 90001").fetchone()[0] \
+        == "BR"
+
+    # Recarga só do AC: o presidente das outras UFs fica intacto; o do AC é substituído, sem duplicar.
+    res2 = {r.uf: r for r in carregar_zip(adm, "votacao_candidato_munzona", caminho, url, None, None, {"AC"})}
+    assert set(res2) == {"AC", "BR"} and res2["BR"].linhas_lidas == 1 and res2["BR"].total_banco == 300
+    assert (soma("AC", 1), soma("RR", 1), soma("ZZ", 1), soma("AC", 3)) == (300, 200, 7, 40)
+
+
+def test_vinculo_ibge_aproximado():
+    from ingestion.ibge import chave_aproximada
+    assert chave_aproximada("Diamante D'Oeste") == chave_aproximada("DIAMANTE D OESTE")
+    assert chave_aproximada("Munhoz de Melo") == chave_aproximada("MUNHOZ DE MELLO")
+    assert chave_aproximada("Pérola D'Oeste") == chave_aproximada("PÉROLA D OESTE")
+    assert chave_aproximada("Curitiba") != chave_aproximada("Curitibanos")

@@ -25,7 +25,8 @@ from typing import Optional
 import psycopg
 from psycopg import sql
 
-from .leitor import ADAPTADORES, Adaptador, LinhaInvalida, eleicao_de, ler_linhas, membros_csv, municipio_de
+from .leitor import (ADAPTADORES, CARGO_PRESIDENTE, UF_PRESIDENTE, Adaptador, LinhaInvalida, eleicao_de, ler_linhas,
+                     membros_csv, municipio_de)
 
 log = logging.getLogger("politicai.ingestao")
 MAX_QUARENTENA_POR_ARQUIVO = 1000
@@ -54,8 +55,11 @@ def carregar_zip(conn: psycopg.Connection, conjunto: str, zip_path: Path, url: s
         membros = membros_csv(zf, ufs)
         if not membros:
             raise RuntimeError(f"Nenhum CSV por UF encontrado em {zip_path.name} (filtro: {ufs or 'todas'}).")
+        # Se o ZIP tem o arquivo "_BR" (presidente), os arquivos por UF não trazem presidente:
+        # cada arquivo substitui só a sua parte (UF sem presidente / presidente nas UFs).
+        tem_br = any(m.uf == UF_PRESIDENTE for m in membros)
         for m in membros:
-            res = _carregar_membro(conn, adaptador, zf, m.nome, m.uf, url, sha256, tamanho)
+            res = _carregar_membro(conn, adaptador, zf, m.nome, m.uf, url, sha256, tamanho, ufs, tem_br)
             log.info("%s %s: %s (%s lidas, %s carregadas, %s em quarentena)", conjunto, m.uf, res.status,
                      res.linhas_lidas, res.linhas_carregadas, res.linhas_quarentena)
             resultados.append(res)
@@ -63,7 +67,8 @@ def carregar_zip(conn: psycopg.Connection, conjunto: str, zip_path: Path, url: s
 
 
 def _carregar_membro(conn, ad: Adaptador, zf: zipfile.ZipFile, membro: str, uf: Optional[str],
-                     url: str, sha256: Optional[str], tamanho: Optional[int]) -> ResultadoCarga:
+                     url: str, sha256: Optional[str], tamanho: Optional[int],
+                     ufs: Optional[set[str]] = None, tem_br: bool = False) -> ResultadoCarga:
     with conn.transaction():
         carga_id = conn.execute(
             """insert into public.ingestao_cargas (fonte, conjunto, uf, url, sha256, bytes, arquivo)
@@ -72,7 +77,7 @@ def _carregar_membro(conn, ad: Adaptador, zf: zipfile.ZipFile, membro: str, uf: 
     res = ResultadoCarga(carga_id, uf, membro)
     try:
         with conn.transaction():
-            _executar(conn, ad, zf, membro, uf, res)
+            _executar(conn, ad, zf, membro, uf, res, ufs, tem_br)
         res.status = "concluida"
     except Exception as exc:  # registra a falha e segue para a próxima UF
         res.status, res.erro = "falhou", f"{type(exc).__name__}: {exc}"[:2000]
@@ -89,7 +94,19 @@ def _carregar_membro(conn, ad: Adaptador, zf: zipfile.ZipFile, membro: str, uf: 
     return res
 
 
-def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga) -> None:
+def _escopo(uf: str, tem_br: bool, ufs_presidente: list[str]) -> tuple[sql.Composable, tuple]:
+    """Parte da tabela que um arquivo substitui (depois de 'ano = %s')."""
+    if uf == UF_PRESIDENTE:
+        return sql.SQL("cd_cargo = %s and sg_uf = any(%s)"), (CARGO_PRESIDENTE, ufs_presidente)
+    if tem_br:
+        return sql.SQL("sg_uf = %s and cd_cargo <> %s"), (uf, CARGO_PRESIDENTE)
+    return sql.SQL("sg_uf = %s"), (uf,)
+
+
+def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga,
+              ufs: Optional[set[str]] = None, tem_br: bool = False) -> None:
+    presidente = uf == UF_PRESIDENTE
+    ufs_vistas: set[str] = set()
     cols = ad.colunas
     conn.execute(sql.SQL("create temp table stage (like public.{} including defaults) on commit drop")
                  .format(sql.Identifier(ad.tabela)))
@@ -106,7 +123,19 @@ def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga) -> None:
             try:
                 if "__erro__" in row:
                     raise LinhaInvalida(row["__erro__"])
-                rec = ad.converter(row, uf)
+                if presidente:
+                    sg = (row.get("SG_UF") or "").strip().upper()
+                    if ufs and sg not in ufs:
+                        res.linhas_lidas -= 1  # fora do filtro de UFs: não conta nem vai para quarentena
+                        continue
+                    rec = ad.converter(row, None)
+                    if rec["cd_cargo"] != CARGO_PRESIDENTE:
+                        raise LinhaInvalida(f"arquivo BR com cargo {rec['cd_cargo']} (esperado presidente)")
+                    ufs_vistas.add(rec["sg_uf"])
+                else:
+                    rec = ad.converter(row, uf)
+                    if tem_br and rec["cd_cargo"] == CARGO_PRESIDENTE:
+                        raise LinhaInvalida("presidente fora do arquivo BR")
             except LinhaInvalida as exc:
                 res.linhas_quarentena += 1
                 motivo = str(exc)
@@ -142,9 +171,11 @@ def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga) -> None:
 
     _upsert_dimensoes(conn, eleicoes, municipios, candidatos, res.carga_id)
 
-    # Substitui os dados anteriores deste conjunto/ano/UF.
-    conn.execute(sql.SQL("delete from public.{} where ano = %s and sg_uf = %s").format(sql.Identifier(ad.tabela)),
-                 (ano, uf))
+    # Substitui os dados anteriores deste conjunto/ano/UF (ou do presidente nas UFs do arquivo).
+    ufs_presidente = sorted(ufs if ufs else ufs_vistas) if presidente else []
+    filtro, params = _escopo(uf, tem_br, ufs_presidente)
+    conn.execute(sql.SQL("delete from public.{} where ano = %s and ").format(sql.Identifier(ad.tabela)) + filtro,
+                 (ano, *params))
     agrega = [sql.SQL("sum({c})::int").format(c=sql.Identifier(c)) for c in ad.medidas]
     agrega += [sql.SQL("max({c})").format(c=sql.Identifier(c)) for c in ad.extras]
     conn.execute(
@@ -154,8 +185,9 @@ def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga) -> None:
         (res.carga_id,))
 
     res.total_banco = conn.execute(
-        sql.SQL("select coalesce(sum({m}), 0) from public.{t} where ano = %s and sg_uf = %s")
-        .format(m=sql.Identifier(ad.medida_reconciliacao), t=sql.Identifier(ad.tabela)), (ano, uf)).fetchone()[0]
+        sql.SQL("select coalesce(sum({m}), 0) from public.{t} where ano = %s and ")
+        .format(m=sql.Identifier(ad.medida_reconciliacao), t=sql.Identifier(ad.tabela)) + filtro,
+        (ano, *params)).fetchone()[0]
     if res.total_banco != res.total_arquivo:
         raise RuntimeError(f"Reconciliação falhou: arquivo={res.total_arquivo} banco={res.total_banco}")
 

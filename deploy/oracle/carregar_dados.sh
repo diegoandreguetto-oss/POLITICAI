@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # POLITIC AI - carrega os dados oficiais no banco deste servidor, em segundo plano.
 # Uso (no servidor, na pasta do projeto, SEM sudo):
-#   bash deploy/oracle/carregar_dados.sh                 # IBGE + TSE 2012-2024, todas as UFs
+#   bash deploy/oracle/carregar_dados.sh                 # IBGE + TSE 2012-2026, todas as UFs
 #   bash deploy/oracle/carregar_dados.sh 2024 PR         # teste rápido: um ano, uma UF
 # Acompanhe com:  tail -f ~/politicai_carga.log
 # Pode fechar o PowerShell: a carga continua rodando no servidor.
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ANOS="${1:-2012-2024}"
+ANOS="${1:-2012-2026}"
 UFS="${2:-}"
 LOG="${HOME}/politicai_carga.log"
 

@@ -23,7 +23,7 @@ consulta dados dessa UF (garantido na API **e** no PostgreSQL com RLS).
 | Painel do candidato (turnos, municípios, zonas, melhor/pior município) | sim | sim (API) | não | não |
 | Relatórios CSV/XLSX/PDF com UF, filtros, fonte e data | sim | sim | não | não |
 | Administração (usuários, bloqueio, troca de UF, auditoria, cargas) | sim | sim (API) | não | não |
-| Ingestão TSE munzona (candidato, partido, detalhe) e seção; IBGE | sim | sim, com arquivos **sintéticos** no layout do TSE | **não**: o ambiente de desenvolvimento não alcança os servidores do TSE/IBGE | não |
+| Ingestão TSE munzona (candidato, partido, detalhe), presidente (arquivo `_BR`), seção; IBGE | sim | **sim, com os arquivos oficiais** do TSE/IBGE (29/12/2026): todos os anos 2012–2026 para o PR, somas do arquivo = somas do banco, conferido com resultados públicos (ex.: Curitiba 2024, presidente 2022 no PR); carga nacional completa ainda não rodada | não | não |
 | Modo banco local (Oracle): espelho de `auth.users`, migrações versionadas (`backend/migrar.py --local`), dono sem superusuário | sim | sim (testes automatizados) | — | não |
 | Instalador Oracle (`deploy/oracle/instalar.sh`): Postgres, API, site, HTTPS (Caddy), serviços, backup diário | sim | sim, em Ubuntu 24.04 simulado: migrações, build, API e site respondendo; HTTPS/firewall/systemd **não** testados | — | não |
 | CI (GitHub Actions) | sim | — | — | — |

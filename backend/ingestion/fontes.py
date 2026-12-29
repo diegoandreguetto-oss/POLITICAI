@@ -21,7 +21,7 @@ import httpx
 CKAN_API = "https://dadosabertos.tse.jus.br/api/3/action"
 CDN_BASE = "https://cdn.tse.jus.br/estatistica/sead/odsele"
 DOMINIOS_PERMITIDOS = ("tse.jus.br", "ibge.gov.br")
-ANOS_ELEITORAIS = (2012, 2014, 2016, 2018, 2020, 2022, 2024)
+ANOS_ELEITORAIS = (2012, 2014, 2016, 2018, 2020, 2022, 2024, 2026)
 MAX_DOWNLOAD_BYTES = int(os.environ.get("INGESTAO_MAX_BYTES", str(4 * 1024**3)))  # 4 GiB
 USER_AGENT = "politicai-ingestao/0.2"
 

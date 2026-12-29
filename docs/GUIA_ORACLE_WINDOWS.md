@@ -173,7 +173,7 @@ tail -f ~/politicai_carga.log
 ```
 
 `Ctrl+C` só para de acompanhar; a carga continua. Se terminar com `== Fim`,
-confira no site. Depois carregue tudo (todas as UFs, 2012 a 2024):
+confira no site. Depois carregue tudo (todas as UFs, 2012 a 2026):
 
 ```bash
 bash deploy/oracle/carregar_dados.sh

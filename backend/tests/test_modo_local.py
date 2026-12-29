@@ -36,7 +36,8 @@ def url_dono():
     url = psycopg.conninfo.make_conninfo(ADMIN_URL, dbname=DB, user=DONO, password=SENHA)
     with psycopg.connect(url, autocommit=True) as conn:
         aplicadas = migrar(conn, local=True)
-        assert aplicadas[0] == "00000000000000_auth_local.sql" and len(aplicadas) == 5
+        esperadas = 1 + len(list((Path(__file__).resolve().parents[2] / "supabase" / "migrations").glob("*.sql")))
+        assert aplicadas[0] == "00000000000000_auth_local.sql" and len(aplicadas) == esperadas
         assert migrar(conn, local=True) == []  # idempotente
         conn.execute("insert into public.eleicoes (ano, cd_eleicao, ds_eleicao) values (2024, 77, 'Ficticia')")
         conn.execute("insert into public.municipios_tse (cd_municipio_tse, uf, nome) values "

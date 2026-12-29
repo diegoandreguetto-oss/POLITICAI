@@ -23,6 +23,8 @@ UFS_VALIDAS = {
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR",
     "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO", "ZZ",
 }
+UF_PRESIDENTE = "BR"                  # membro "_BR.csv" dos ZIPs de eleição geral
+CARGO_PRESIDENTE = 1
 CARGOS_VALIDOS = {1, 3, 5, 6, 7, 8, 11, 13}
 RE_MEMBRO_UF = re.compile(r"_([A-Z]{2})\.(csv|txt)$", re.IGNORECASE)
 
@@ -69,6 +71,11 @@ def membros_csv(zf: zipfile.ZipFile, ufs: Optional[set[str]] = None) -> list[Mem
             raise LeituraError(f"{nome}: taxa de compressão suspeita.")
         m = RE_MEMBRO_UF.search(nome)
         uf = m.group(1).upper() if m else None
+        if uf == UF_PRESIDENTE:
+            # "_BR.csv": votos para presidente de todas as UFs (e do exterior, ZZ). Entra sempre;
+            # o filtro de UFs é aplicado linha a linha na carga.
+            escolhidos.append(Membro(nome, uf))
+            continue
         if uf is None or uf not in UFS_VALIDAS:
             # Ex.: arquivo "_BRASIL.csv" (agregado nacional) ou documentação: ignorado.
             continue

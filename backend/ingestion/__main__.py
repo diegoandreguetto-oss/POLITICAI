@@ -4,9 +4,9 @@ Exemplos (PowerShell, dentro de backend/, com DATABASE_URL definida):
   python -m ingestion catalogo --ano 2022
   python -m ingestion ibge --dry-run
   python -m ingestion ibge
-  python -m ingestion tse --conjunto votacao_candidato_munzona --anos 2012-2024
+  python -m ingestion tse --conjunto votacao_candidato_munzona --anos 2012-2026
   python -m ingestion tse --conjunto votacao_candidato_munzona --anos 2022 --ufs PR,SC
-  python -m ingestion tse --conjunto todos --anos 2012-2024
+  python -m ingestion tse --conjunto todos --anos 2012-2026
   python -m ingestion tse --conjunto votacao_secao --anos 2022 --ufs PR
   python -m ingestion tse --conjunto votacao_candidato_munzona --anos 2022 --arquivo C:\\dados\\arquivo.zip --url https://cdn.tse.jus.br/...
 """
@@ -121,7 +121,7 @@ def main(argv=None) -> int:
 
     t = sub.add_parser("tse", help="Baixa e carrega dados do TSE")
     t.add_argument("--conjunto", required=True, choices=list(fontes.CONJUNTOS) + ["todos"])
-    t.add_argument("--anos", required=True, help="Ex.: 2022 ou 2012-2024 ou 2018,2022")
+    t.add_argument("--anos", required=True, help="Ex.: 2022 ou 2012-2026 ou 2018,2022")
     t.add_argument("--ufs", help="Ex.: PR,SC (padrão: todas)")
     t.add_argument("--pasta", help="Pasta para guardar os downloads")
     t.add_argument("--manter-arquivos", action="store_true")

@@ -11,6 +11,7 @@ vínculo (codigo_ibge nulo) para revisão manual, nunca adivinhados.
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
 from typing import Iterable, Optional
 
@@ -94,11 +95,23 @@ def importar(conn: psycopg.Connection, dados: list[dict], dry_run: bool = False)
     return resumo | {"gravado": True, "no_banco": gravados}
 
 
+def chave_aproximada(nome: str) -> str:
+    """Nome sem acento, sem apóstrofo/hífen e sem letras dobradas ("D'Oeste" = "D OESTE",
+    "Mello" = "Melo")."""
+    t = normalizar_nome(re.sub(r"[\'\u2019`´\-]", " ", nome or ""))
+    t = re.sub(r"([a-z])\1+", r"\1", t)
+    return " ".join(t.split())
+
+
 def vincular_tse_ibge(conn: psycopg.Connection) -> dict:
-    """Vincula municipios_tse ao IBGE por nome normalizado + UF, só quando único."""
+    """Vincula municipios_tse ao IBGE por nome + UF, só quando o resultado é único.
+
+    Primeiro pelo nome normalizado exato; se não achar, pela chave aproximada."""
     ibge: dict[tuple[str, str], list[int]] = {}
+    aprox: dict[tuple[str, str], list[int]] = {}
     for cod, nome, uf in conn.execute("select codigo_ibge, nome, uf from public.municipios_ibge"):
         ibge.setdefault((uf, normalizar_nome(nome)), []).append(cod)
+        aprox.setdefault((uf, chave_aproximada(nome)), []).append(cod)
     vinculados, sem = 0, []
     with conn.transaction():
         for cd, nome, uf in conn.execute(
@@ -107,6 +120,12 @@ def vincular_tse_ibge(conn: psycopg.Connection) -> dict:
             cand = ibge.get((uf, normalizar_nome(nome)), [])
             if len(cand) == 1:
                 conn.execute("""update public.municipios_tse set codigo_ibge = %s, vinculo_metodo = 'nome_uf_exato'
+                                 where cd_municipio_tse = %s""", (cand[0], cd))
+                vinculados += 1
+                continue
+            cand = aprox.get((uf, chave_aproximada(nome)), [])
+            if len(cand) == 1:
+                conn.execute("""update public.municipios_tse set codigo_ibge = %s, vinculo_metodo = 'nome_uf_aproximado'
                                  where cd_municipio_tse = %s""", (cand[0], cd))
                 vinculados += 1
             elif uf != "ZZ":
