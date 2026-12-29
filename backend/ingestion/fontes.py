@@ -35,13 +35,17 @@ CONJUNTOS = {
     "perfil_eleitorado": "Perfil do eleitorado",
     "perfil_comparecimento_abstencao": "Comparecimento e abstenção por perfil",
     "pesquisa_eleitoral": "Pesquisas eleitorais registradas",
+    "receitas_candidatos": "Prestação de contas: receitas de candidatos",
+    "despesas_candidatos": "Prestação de contas: despesas contratadas de candidatos",
 }
+CONTAS = ("receitas_candidatos", "despesas_candidatos")
 
 # Conjunto do catálogo CKAN (dadosabertos.tse.jus.br) em que cada arquivo é publicado.
 PACOTE_CKAN = {
     "consulta_cand": "candidatos", "bem_candidato": "candidatos",
     "perfil_eleitorado": "eleitorado", "perfil_comparecimento_abstencao": "comparecimento-e-abstencao",
     "pesquisa_eleitoral": "pesquisas-eleitorais",
+    "receitas_candidatos": "prestacao-de-contas-eleitorais", "despesas_candidatos": "prestacao-de-contas-eleitorais",
 }
 
 # Grupos aceitos em --conjunto.
@@ -50,8 +54,10 @@ GRUPOS = {
     "candidatos": ("consulta_cand", "bem_candidato"),
     "eleitorado": ("perfil_eleitorado", "perfil_comparecimento_abstencao"),
     "pesquisas": ("pesquisa_eleitoral",),
+    "contas": CONTAS,
 }
-GRUPOS["todos"] = tuple(c for g in ("resultados", "candidatos", "eleitorado", "pesquisas") for c in GRUPOS[g])
+GRUPOS["todos"] = tuple(c for g in ("resultados", "candidatos", "eleitorado", "pesquisas", "contas")
+                        for c in GRUPOS[g])
 
 
 class FonteError(RuntimeError):
@@ -73,6 +79,11 @@ def url_padrao(conjunto: str, ano: int, uf: Optional[str] = None) -> str:
         if not uf:
             raise FonteError("votacao_secao é publicado por UF: informe a UF.")
         return f"{CDN_BASE}/votacao_secao/votacao_secao_{ano}_{uf.upper()}.zip"
+    if conjunto in CONTAS:
+        # Receitas e despesas vêm no mesmo ZIP, cujo nome mudou ao longo dos anos.
+        nome = {2012: "prestacao_final_2012", 2014: "prestacao_final_2014", 2016: "prestacao_contas_final_2016"}.get(
+            ano, f"prestacao_de_contas_eleitorais_candidatos_{ano}")
+        return f"{CDN_BASE}/prestacao_contas/{nome}.zip"
     return f"{CDN_BASE}/{conjunto}/{conjunto}_{ano}.zip"
 
 

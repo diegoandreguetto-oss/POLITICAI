@@ -224,3 +224,77 @@ EXTRAS: dict[str, Adaptador] = {
 }
 
 ADAPTADORES.update(EXTRAS)
+
+
+# ---------------------------------------------------------------------------
+# Prestação de contas de candidatos (receitas e despesas contratadas), linha a linha.
+# CPF de pessoas físicas (doadores, fornecedores, candidatos) NÃO é gravado; CNPJ sim.
+# 2018+: cada lançamento tem SQ_RECEITA/SQ_DESPESA, que pode se repetir entre prestações
+# (parcial, final, 2º turno) e é gravado uma vez só. 2012-2016: sem identificador; usa a linha.
+# ---------------------------------------------------------------------------
+
+def _cnpj(v: Optional[str]) -> Optional[str]:
+    d = "".join(ch for ch in (v or "") if ch.isdigit())
+    return d if len(d) == 14 else None
+
+
+def _lancamento_base(row: dict, uf: Optional[str], campo_sq: str) -> dict:
+    sq = _txt(row.get(campo_sq))
+    return {
+        "ano": _ano(row), "id_lancamento": f"S{sq}" if sq and sq not in ("-1", "-3") else f"L{row['__LINHA__']}",
+        "sg_uf": _uf(row, uf), "sg_ue": _t(row, "SG_UE"), "nm_ue": _t(row, "NM_UE"),
+        "sq_candidato": _int(row, "SQ_CANDIDATO", minimo=1),
+        "nr_candidato": _int(row, "NR_CANDIDATO", obrigatorio=False),
+        "ds_cargo": _t(row, "DS_CARGO"), "sg_partido": _t(row, "SG_PARTIDO"),
+        "tp_prestacao_contas": _t(row, "TP_PRESTACAO_CONTAS"),
+    }
+
+
+def _receita(row: dict, uf: Optional[str]) -> dict:
+    rec = _lancamento_base(row, uf, "SQ_RECEITA")
+    vr = _dec(row, "VR_RECEITA")
+    if vr is None:
+        raise LinhaInvalida("VR_RECEITA ausente")
+    rec |= {
+        "ds_fonte_receita": _t(row, "DS_FONTE_RECEITA"), "ds_origem_receita": _t(row, "DS_ORIGEM_RECEITA"),
+        "ds_natureza_receita": _t(row, "DS_NATUREZA_RECEITA"), "ds_especie_receita": _t(row, "DS_ESPECIE_RECEITA"),
+        "nm_doador": _t(row, "NM_DOADOR_RFB", "NM_DOADOR") or _t(row, "NM_DOADOR"),
+        "nr_cnpj_doador": _cnpj(row.get("NR_CPF_CNPJ_DOADOR")),
+        "ds_cnae_doador": _t(row, "DS_CNAE_DOADOR"), "sg_partido_doador": _t(row, "SG_PARTIDO_DOADOR"),
+        "dt_receita": _dia(row.get("DT_RECEITA")), "ds_receita": _t(row, "DS_RECEITA"), "vr_receita": vr,
+    }
+    return rec
+
+
+def _despesa(row: dict, uf: Optional[str]) -> dict:
+    rec = _lancamento_base(row, uf, "SQ_DESPESA")
+    vr = _dec(row, "VR_DESPESA_CONTRATADA", "VR_DESPESA")
+    if vr is None:
+        raise LinhaInvalida("VR_DESPESA ausente")
+    rec |= {
+        "ds_tipo_fornecedor": _t(row, "DS_TIPO_FORNECEDOR"),
+        "nm_fornecedor": _t(row, "NM_FORNECEDOR_RFB", "NM_FORNECEDOR") or _t(row, "NM_FORNECEDOR"),
+        "nr_cnpj_fornecedor": _cnpj(row.get("NR_CPF_CNPJ_FORNECEDOR")),
+        "ds_cnae_fornecedor": _t(row, "DS_CNAE_FORNECEDOR"), "ds_origem_despesa": _t(row, "DS_ORIGEM_DESPESA"),
+        "dt_despesa": _dia(row.get("DT_DESPESA")), "ds_despesa": _t(row, "DS_DESPESA"), "vr_despesa": vr,
+    }
+    return rec
+
+
+_LANC = ("sg_ue", "nm_ue", "sq_candidato", "nr_candidato", "ds_cargo", "sg_partido", "tp_prestacao_contas")
+EXTRAS_CONTAS = {
+    "receitas_candidatos": Adaptador(
+        "receitas_candidatos", "receitas_candidatos", ("ano", "sg_uf", "id_lancamento"), (),
+        _LANC + ("ds_fonte_receita", "ds_origem_receita", "ds_natureza_receita", "ds_especie_receita", "nm_doador",
+                 "nr_cnpj_doador", "ds_cnae_doador", "sg_partido_doador", "dt_receita", "ds_receita", "vr_receita"),
+        _receita, None, modo_br="uf", registra_eleicao=False,
+        prefixos=(r"receitas_candidatos_prestacao_contas_final_\d{4}_", r"receitas_candidatos_\d{4}_")),
+    "despesas_candidatos": Adaptador(
+        "despesas_candidatos", "despesas_candidatos", ("ano", "sg_uf", "id_lancamento"), (),
+        _LANC + ("ds_tipo_fornecedor", "nm_fornecedor", "nr_cnpj_fornecedor", "ds_cnae_fornecedor",
+                 "ds_origem_despesa", "dt_despesa", "ds_despesa", "vr_despesa"),
+        _despesa, None, modo_br="uf", registra_eleicao=False,
+        prefixos=(r"despesas_contratadas_candidatos_\d{4}_", r"despesas_candidatos_prestacao_contas_final_\d{4}_",
+                  r"despesas_candidatos_\d{4}_")),
+}
+ADAPTADORES.update(EXTRAS_CONTAS)

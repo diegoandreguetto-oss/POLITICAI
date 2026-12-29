@@ -125,3 +125,28 @@ def test_todas_as_tabelas_publicas_tem_rls(adm):
     sem = adm.execute("""select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
                           where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relrowsecurity""").fetchall()
     assert sem == []
+
+
+def test_contas_layout_antigo_e_novo_sem_cpf(adm, tmp_path):
+    antigo = [{"Data e hora": "15/05/201313:41:02", "Sequencial Candidato": "8001", "UF": "AC", "Numero UE": "01392",
+               "Sigla  Partido": "PTA", "Cargo": "Vereador", "Nome candidato": "FULANA",
+               "CPF do candidato": "23325330282", "CPF/CNPJ do doador": cpf_cnpj, "Nome do doador": "DOADOR",
+               "Data da receita": "01/09/2012", "Valor receita": valor, "Tipo receita": "Recursos de pessoas físicas",
+               "Fonte recurso": "Outros"}
+              for cpf_cnpj, valor in [("12345678901", "100,50"), ("05378153000190", "1000")]]
+    novo = [{"DT_GERACAO": "x", "AA_ELEICAO": "2024", "ST_TURNO": t, "TP_PRESTACAO_CONTAS": "FINAL", "SG_UF": "AC",
+             "SG_UE": "01392", "SQ_CANDIDATO": "8002", "NR_CPF_CANDIDATO": "-4", "SQ_RECEITA": "555",
+             "NR_CPF_CNPJ_DOADOR": "12345678901", "NM_DOADOR": "PESSOA", "VR_RECEITA": "134,82",
+             "DT_RECEITA": "16/08/2024"} for t in ("1", "2")]  # mesma receita em duas prestações
+    r1 = carregar_zip(adm, "receitas_candidatos", _zip(tmp_path, "prestacao_final_2012.zip", {
+        "receitas_candidatos_2012_AC.txt": antigo, "receitas_partidos_2012_AC.txt": antigo,
+        "receitas_candidatos_2012_brasil.txt": antigo}), URL, None, None)
+    r2 = carregar_zip(adm, "receitas_candidatos", _zip(tmp_path, "prestacao_de_contas_eleitorais_candidatos_2024.zip", {
+        "receitas_candidatos_2024_AC.csv": novo, "receitas_candidatos_doador_originario_2024_AC.csv": novo}),
+        URL, None, None)
+    assert [(r.uf, r.status, r.total_banco) for r in r1 + r2] == [("AC", "concluida", 2), ("AC", "concluida", 1)]
+    linhas = adm.execute("""select ano, vr_receita, nr_cnpj_doador from public.receitas_candidatos
+                             where sq_candidato in (8001, 8002) order by ano, vr_receita""").fetchall()
+    assert linhas == [(2012, Decimal("100.50"), None), (2012, Decimal("1000.00"), "05378153000190"),
+                      (2024, Decimal("134.82"), None)]  # CPF de pessoa física não é gravado
+    assert fontes.url_padrao("despesas_candidatos", 2016).endswith("/prestacao_contas/prestacao_contas_final_2016.zip")

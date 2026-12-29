@@ -190,6 +190,11 @@ O que é carregado (tudo do portal de dados abertos do TSE, 2012 a 2026):
 | `candidatos` | cadastro das candidaturas (situação, partido, coligação, gênero, escolaridade, ocupação) e bens declarados. CPF, título e e-mail **não** são gravados |
 | `eleitorado` | perfil do eleitorado e comparecimento/abstenção por gênero, faixa etária e escolaridade, por município e zona |
 | `pesquisas` | pesquisas eleitorais registradas (empresa, período, entrevistados, valor, metodologia) |
+| `contas` | prestação de contas dos candidatos: cada receita (doador, origem, valor) e despesa contratada (fornecedor, tipo, valor). CPF de pessoas físicas **não** é gravado |
+
+Espaço estimado no banco para todas as UFs, 2012 a 2026: cerca de 30 a 40 GB (estimativa feita a
+partir do Paraná, que ocupou 1,9 GB). Cabe no disco de 150 GB sugerido na Parte 2. Os downloads
+são apagados depois de cada carga.
 
 Para carregar só um grupo (ex.: os candidatos de 2024 no PR):
 
@@ -201,6 +206,9 @@ cd ~/POLITICAI/backend && set -a && . ./.env && set +a
 Votos por seção eleitoral (`votacao_secao`) são muito grandes e ficam de fora do padrão:
 carregue só as UFs que precisar, com `--conjunto votacao_secao --ufs PR`.
 
+> Boletins de urna não são importados: são cerca de 14 GB compactados (uns 100 GB de texto) e
+> repetem os votos por seção, que já podem ser carregados com `votacao_secao`.
+>
 > A importação foi conferida com os arquivos oficiais do Paraná, de 2012 a 2026 (as somas do
 > arquivo e do banco batem). A carga nacional completa ainda não foi rodada. Se o log mostrar
 > erro, copie as últimas linhas (sem senhas) e envie para correção.

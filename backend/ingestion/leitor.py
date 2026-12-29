@@ -94,7 +94,34 @@ def membros_csv(zf: zipfile.ZipFile, ufs: Optional[set[str]] = None) -> list[Mem
     return sorted(escolhidos, key=lambda m: m.nome)
 
 
+# Cabeçalhos antigos (prestação de contas 2012-2016, em português) -> nomes atuais do TSE.
+ALIAS_CABECALHO = {
+    "SEQUENCIAL_CANDIDATO": "SQ_CANDIDATO", "UF": "SG_UF", "NUMERO_UE": "SG_UE", "SIGLA_DA_UE": "SG_UE",
+    "NOME_DA_UE": "NM_UE", "MUNICIPIO": "NM_UE", "SIGLA_PARTIDO": "SG_PARTIDO",
+    "NUMERO_CANDIDATO": "NR_CANDIDATO", "CARGO": "DS_CARGO", "NOME_CANDIDATO": "NM_CANDIDATO",
+    "CPF_CNPJ_DO_DOADOR": "NR_CPF_CNPJ_DOADOR", "NOME_DO_DOADOR": "NM_DOADOR",
+    "SETOR_ECONOMICO_DO_DOADOR": "DS_CNAE_DOADOR", "DATA_DA_RECEITA": "DT_RECEITA", "VALOR_RECEITA": "VR_RECEITA",
+    "TIPO_RECEITA": "DS_ORIGEM_RECEITA", "FONTE_RECURSO": "DS_FONTE_RECEITA", "ESPECIE_RECURSO": "DS_ESPECIE_RECEITA",
+    "DESCRICAO_DA_RECEITA": "DS_RECEITA",
+    "CPF_CNPJ_DO_FORNECEDOR": "NR_CPF_CNPJ_FORNECEDOR", "NOME_DO_FORNECEDOR": "NM_FORNECEDOR",
+    "SETOR_ECONOMICO_DO_FORNECEDOR": "DS_CNAE_FORNECEDOR", "DATA_DA_DESPESA": "DT_DESPESA",
+    "VALOR_DESPESA": "VR_DESPESA_CONTRATADA", "TIPO_DESPESA": "DS_ORIGEM_DESPESA",
+    "DESCRICAO_DA_DESPESA": "DS_DESPESA",
+}
+RE_ANO_MEMBRO = re.compile(r"_(20\d\d)(?=[_.])")
+
+
+def _normalizar_cabecalho(c: str) -> str:
+    c = c.strip().strip('"')
+    t = unicodedata.normalize("NFKD", c)
+    t = "".join(ch for ch in t if not unicodedata.combining(ch)).upper()
+    t = re.sub(r"[^A-Z0-9]+", "_", t).strip("_")
+    return ALIAS_CABECALHO.get(t, t)
+
+
 def ler_linhas(zf: zipfile.ZipFile, membro: str, encoding: str = "latin-1") -> Iterator[tuple[int, dict]]:
+    """Linhas do CSV como dicionário. Layouts antigos sem coluna de ano usam o ano do nome do
+    arquivo (ex.: receitas_candidatos_2012_AC.txt); cada linha leva também __LINHA__."""
     with zf.open(membro) as bruto:
         texto = io.TextIOWrapper(bruto, encoding=encoding, newline="")
         leitor = csv.reader(texto, delimiter=";", quotechar='"')
@@ -102,10 +129,14 @@ def ler_linhas(zf: zipfile.ZipFile, membro: str, encoding: str = "latin-1") -> I
             cab = next(leitor)
         except StopIteration:
             return
-        cab = [c.strip().strip('"').upper() for c in cab]
+        cab = [_normalizar_cabecalho(c) for c in cab]
+        extra = {}
         if "ANO_ELEICAO" not in cab and "AA_ELEICAO" not in cab:
-            raise LeituraError(f"{membro}: cabeçalho não reconhecido (sem ANO_ELEICAO). "
-                               "Layout antigo sem cabeçalho não é suportado por este adaptador.")
+            m = RE_ANO_MEMBRO.search(Path(membro).name)
+            if not m or "SQ_CANDIDATO" not in cab:
+                raise LeituraError(f"{membro}: cabeçalho não reconhecido (sem ANO_ELEICAO). "
+                                   "Layout antigo sem cabeçalho não é suportado por este adaptador.")
+            extra["ANO_ELEICAO"] = m.group(1)
         n = len(cab)
         for i, valores in enumerate(leitor, start=2):
             if not valores:
@@ -113,7 +144,7 @@ def ler_linhas(zf: zipfile.ZipFile, membro: str, encoding: str = "latin-1") -> I
             if len(valores) != n:
                 yield i, {"__erro__": f"{len(valores)} colunas, esperado {n}", "__bruto__": valores}
                 continue
-            yield i, dict(zip(cab, valores))
+            yield i, dict(zip(cab, valores)) | extra | {"__LINHA__": i}
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +249,8 @@ class Adaptador:
     # Arquivo "_BR.csv": "presidente" = votos para presidente de todas as UFs (tabelas de votos);
     # "uf" = registros nacionais com SG_UF = 'BR' (ex.: candidatos a presidente, pesquisas nacionais).
     modo_br: str = "presidente"
+    # Prefixos dos CSVs dentro do ZIP (vários tipos no mesmo ZIP), em ordem de preferência.
+    prefixos: tuple[str, ...] = ()
     registra_eleicao: bool = True         # grava a dimensão eleicoes a partir das linhas
 
     @property

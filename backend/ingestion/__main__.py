@@ -75,6 +75,7 @@ def cmd_tse(args) -> int:
     falhas = 0
     with _conectar() as conn:
         for ano in _anos(args.anos):
+            baixados: dict[str, fontes.Download] = {}  # receitas e despesas usam o mesmo ZIP
             for conjunto in conjuntos:
                 alvos = sorted(ufs) if conjunto == "votacao_secao" else [None]
                 if conjunto == "votacao_secao" and not ufs:
@@ -82,25 +83,31 @@ def cmd_tse(args) -> int:
                 for uf in alvos:
                     if args.arquivo:
                         caminho, url, sha, tam = Path(args.arquivo), fontes.validar_url(args.url), None, None
-                        tmp = None
                     else:
                         info = fontes.resolver_url(conjunto, ano, uf, usar_catalogo=not args.sem_catalogo)
-                        print(f"[{conjunto} {ano} {uf or ''}] baixando {info['url']} ({info['origem']})", flush=True)
-                        try:
-                            dl = fontes.baixar(info["url"], Path(args.pasta) if args.pasta else None)
-                        except Exception as exc:
-                            print(f"  FALHA no download: {exc}", flush=True)
-                            falhas += 1
-                            continue
-                        caminho, url, sha, tam, tmp = dl.caminho, dl.url, dl.sha256, dl.bytes, dl.caminho
+                        dl = baixados.get(info["url"])
+                        if dl is None:
+                            print(f"[{conjunto} {ano} {uf or ''}] baixando {info['url']} ({info['origem']})", flush=True)
+                            try:
+                                dl = fontes.baixar(info["url"], Path(args.pasta) if args.pasta else None)
+                            except Exception as exc:
+                                print(f"  FALHA no download: {exc}", flush=True)
+                                falhas += 1
+                                continue
+                            baixados[info["url"]] = dl
+                        else:
+                            print(f"[{conjunto} {ano} {uf or ''}] usando o arquivo já baixado", flush=True)
+                        caminho, url, sha, tam = dl.caminho, dl.url, dl.sha256, dl.bytes
                     filtro = {uf} if uf else ufs
                     for r in carregar_zip(conn, conjunto, caminho, url, sha, tam, filtro):
                         print(f"  {r.uf or 'todas as UFs'}: {r.status} | lidas={r.linhas_lidas} carregadas={r.linhas_carregadas} "
                               f"quarentena={r.linhas_quarentena} soma_arquivo={r.total_arquivo} "
                               f"soma_banco={r.total_banco}" + (f" | erro: {r.erro}" if r.erro else ""), flush=True)
                         falhas += r.status != "concluida"
-                    if tmp and not args.manter_arquivos:
-                        shutil.rmtree(tmp.parent, ignore_errors=True) if not args.pasta else tmp.unlink(missing_ok=True)
+            if not args.manter_arquivos:
+                for dl in baixados.values():
+                    shutil.rmtree(dl.caminho.parent, ignore_errors=True) if not args.pasta \
+                        else dl.caminho.unlink(missing_ok=True)
     print("Concluído sem falhas." if not falhas else f"Concluído com {falhas} falha(s). Veja ingestao_cargas.")
     return 1 if falhas else 0
 

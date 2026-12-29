@@ -16,6 +16,7 @@ Usa DATABASE_URL administrativa (dono das tabelas). Executar somente em ambiente
 from __future__ import annotations
 
 import json
+import re
 import logging
 import zipfile
 from dataclasses import dataclass, field
@@ -54,6 +55,15 @@ def carregar_zip(conn: psycopg.Connection, conjunto: str, zip_path: Path, url: s
     resultados = []
     with zipfile.ZipFile(zip_path) as zf:
         membros = membros_csv(zf, ufs)
+        if adaptador.prefixos:
+            # ZIP com vários tipos de arquivo: usa o primeiro padrão (em ordem de preferência) que existir.
+            # A escolha é feita por UF, para que um arquivo extra de uma UF não esconda as demais.
+            por_uf: dict = {}
+            for padrao in adaptador.prefixos:
+                for m in membros:
+                    if m.uf not in por_uf and re.match(padrao, Path(m.nome).name, re.IGNORECASE):
+                        por_uf[m.uf] = m
+            membros = sorted(por_uf.values(), key=lambda m: m.nome)
         if not membros:
             raise RuntimeError(f"Nenhum CSV por UF encontrado em {zip_path.name} (filtro: {ufs or 'todas'}).")
         # Se o ZIP tem o arquivo "_BR" (presidente), os arquivos por UF não trazem presidente:
