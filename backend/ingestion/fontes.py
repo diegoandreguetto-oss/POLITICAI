@@ -30,7 +30,28 @@ CONJUNTOS = {
     "votacao_partido_munzona": "Votação em partido por município e zona",
     "detalhe_votacao_munzona": "Detalhe da apuração por município e zona",
     "votacao_secao": "Votação por seção eleitoral",
+    "consulta_cand": "Candidatos (cadastro, sem CPF/título/e-mail)",
+    "bem_candidato": "Bens declarados de candidatos",
+    "perfil_eleitorado": "Perfil do eleitorado",
+    "perfil_comparecimento_abstencao": "Comparecimento e abstenção por perfil",
+    "pesquisa_eleitoral": "Pesquisas eleitorais registradas",
 }
+
+# Conjunto do catálogo CKAN (dadosabertos.tse.jus.br) em que cada arquivo é publicado.
+PACOTE_CKAN = {
+    "consulta_cand": "candidatos", "bem_candidato": "candidatos",
+    "perfil_eleitorado": "eleitorado", "perfil_comparecimento_abstencao": "comparecimento-e-abstencao",
+    "pesquisa_eleitoral": "pesquisas-eleitorais",
+}
+
+# Grupos aceitos em --conjunto.
+GRUPOS = {
+    "resultados": ("votacao_candidato_munzona", "votacao_partido_munzona", "detalhe_votacao_munzona"),
+    "candidatos": ("consulta_cand", "bem_candidato"),
+    "eleitorado": ("perfil_eleitorado", "perfil_comparecimento_abstencao"),
+    "pesquisas": ("pesquisa_eleitoral",),
+}
+GRUPOS["todos"] = tuple(c for g in ("resultados", "candidatos", "eleitorado", "pesquisas") for c in GRUPOS[g])
 
 
 class FonteError(RuntimeError):
@@ -57,12 +78,13 @@ def url_padrao(conjunto: str, ano: int, uf: Optional[str] = None) -> str:
 
 def descobrir_no_catalogo(conjunto: str, ano: int, uf: Optional[str] = None,
                           client: Optional[httpx.Client] = None) -> Optional[dict]:
-    """Procura o recurso no conjunto 'resultados-<ano>' do catálogo CKAN do TSE."""
+    """Procura o recurso no conjunto '<pacote>-<ano>' do catálogo CKAN do TSE."""
     alvo = Path(urlparse(url_padrao(conjunto, ano, uf)).path).name.lower()
     own = client is None
     client = client or httpx.Client(timeout=30, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
     try:
-        r = client.get(f"{CKAN_API}/package_show", params={"id": f"resultados-{ano}"})
+        pacote = PACOTE_CKAN.get(conjunto, "resultados")
+        r = client.get(f"{CKAN_API}/package_show", params={"id": f"{pacote}-{ano}"})
         r.raise_for_status()
         recursos = r.json().get("result", {}).get("resources", [])
     except (httpx.HTTPError, ValueError):

@@ -7,6 +7,7 @@ Exemplos (PowerShell, dentro de backend/, com DATABASE_URL definida):
   python -m ingestion tse --conjunto votacao_candidato_munzona --anos 2012-2026
   python -m ingestion tse --conjunto votacao_candidato_munzona --anos 2022 --ufs PR,SC
   python -m ingestion tse --conjunto todos --anos 2012-2026
+  python -m ingestion tse --conjunto candidatos --anos 2024 --ufs PR
   python -m ingestion tse --conjunto votacao_secao --anos 2022 --ufs PR
   python -m ingestion tse --conjunto votacao_candidato_munzona --anos 2022 --arquivo C:\\dados\\arquivo.zip --url https://cdn.tse.jus.br/...
 """
@@ -25,7 +26,6 @@ import psycopg
 from . import fontes, ibge
 from .carga import carregar_zip
 
-PADRAO = ("votacao_candidato_munzona", "votacao_partido_munzona", "detalhe_votacao_munzona")
 
 
 def _anos(txt: str) -> list[int]:
@@ -70,7 +70,7 @@ def cmd_ibge(args) -> int:
 
 
 def cmd_tse(args) -> int:
-    conjuntos = PADRAO if args.conjunto == "todos" else (args.conjunto,)
+    conjuntos = fontes.GRUPOS.get(args.conjunto, (args.conjunto,))
     ufs = {u.strip().upper() for u in args.ufs.split(",")} if args.ufs else None
     falhas = 0
     with _conectar() as conn:
@@ -95,7 +95,7 @@ def cmd_tse(args) -> int:
                         caminho, url, sha, tam, tmp = dl.caminho, dl.url, dl.sha256, dl.bytes, dl.caminho
                     filtro = {uf} if uf else ufs
                     for r in carregar_zip(conn, conjunto, caminho, url, sha, tam, filtro):
-                        print(f"  {r.uf}: {r.status} | lidas={r.linhas_lidas} carregadas={r.linhas_carregadas} "
+                        print(f"  {r.uf or 'todas as UFs'}: {r.status} | lidas={r.linhas_lidas} carregadas={r.linhas_carregadas} "
                               f"quarentena={r.linhas_quarentena} soma_arquivo={r.total_arquivo} "
                               f"soma_banco={r.total_banco}" + (f" | erro: {r.erro}" if r.erro else ""), flush=True)
                         falhas += r.status != "concluida"
@@ -120,7 +120,9 @@ def main(argv=None) -> int:
     i.set_defaults(func=cmd_ibge)
 
     t = sub.add_parser("tse", help="Baixa e carrega dados do TSE")
-    t.add_argument("--conjunto", required=True, choices=list(fontes.CONJUNTOS) + ["todos"])
+    t.add_argument("--conjunto", required=True, choices=list(fontes.CONJUNTOS) + list(fontes.GRUPOS),
+                   help="Um conjunto, ou um grupo: resultados, candidatos, eleitorado, pesquisas, todos "
+                        "(todos = tudo menos votacao_secao)")
     t.add_argument("--anos", required=True, help="Ex.: 2022 ou 2012-2026 ou 2018,2022")
     t.add_argument("--ufs", help="Ex.: PR,SC (padrão: todas)")
     t.add_argument("--pasta", help="Pasta para guardar os downloads")

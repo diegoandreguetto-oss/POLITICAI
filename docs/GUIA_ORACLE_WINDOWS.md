@@ -182,9 +182,28 @@ bash deploy/oracle/carregar_dados.sh
 Pode fechar o PowerShell: roda no servidor e leva horas. A carga é idempotente:
 se cair, rode de novo e ela substitui os dados de cada ano/UF sem duplicar.
 
-> Ainda não foi verificada uma carga com os arquivos oficiais do TSE (o ambiente de
-> desenvolvimento não alcança o site do TSE). Se o log mostrar erro, copie as últimas
-> linhas (sem senhas) e envie para correção.
+O que é carregado (tudo do portal de dados abertos do TSE, 2012 a 2026):
+
+| Grupo | Conteúdo |
+|---|---|
+| `resultados` | votos por candidato, partido e totais (comparecimento, brancos, nulos) por município e zona, incluindo presidente |
+| `candidatos` | cadastro das candidaturas (situação, partido, coligação, gênero, escolaridade, ocupação) e bens declarados. CPF, título e e-mail **não** são gravados |
+| `eleitorado` | perfil do eleitorado e comparecimento/abstenção por gênero, faixa etária e escolaridade, por município e zona |
+| `pesquisas` | pesquisas eleitorais registradas (empresa, período, entrevistados, valor, metodologia) |
+
+Para carregar só um grupo (ex.: os candidatos de 2024 no PR):
+
+```bash
+cd ~/POLITICAI/backend && set -a && . ./.env && set +a
+.venv/bin/python -m ingestion tse --conjunto candidatos --anos 2024 --ufs PR
+```
+
+Votos por seção eleitoral (`votacao_secao`) são muito grandes e ficam de fora do padrão:
+carregue só as UFs que precisar, com `--conjunto votacao_secao --ufs PR`.
+
+> A importação foi conferida com os arquivos oficiais do Paraná, de 2012 a 2026 (as somas do
+> arquivo e do banco batem). A carga nacional completa ainda não foi rodada. Se o log mostrar
+> erro, copie as últimas linhas (sem senhas) e envie para correção.
 
 ## Atualizar quando houver código novo
 

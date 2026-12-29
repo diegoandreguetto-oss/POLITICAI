@@ -56,7 +56,11 @@ class Membro:
 
 
 def membros_csv(zf: zipfile.ZipFile, ufs: Optional[set[str]] = None) -> list[Membro]:
+    """CSVs a carregar. Membro.uf: a UF do arquivo, "BR" (arquivo nacional "_BR") ou None
+    (arquivo único com todas as UFs, como o perfil do eleitorado de 2012)."""
     escolhidos = []
+    sem_uf: list[str] = []
+    tem_uf = False
     for info in zf.infolist():
         nome = info.filename
         if info.is_dir():
@@ -78,10 +82,15 @@ def membros_csv(zf: zipfile.ZipFile, ufs: Optional[set[str]] = None) -> list[Mem
             continue
         if uf is None or uf not in UFS_VALIDAS:
             # Ex.: arquivo "_BRASIL.csv" (agregado nacional) ou documentação: ignorado.
+            if uf is None and not re.search(r"_BRASIL\.(csv|txt)$", nome, re.IGNORECASE):
+                sem_uf.append(nome)
             continue
+        tem_uf = True
         if ufs and uf not in ufs:
             continue
         escolhidos.append(Membro(nome, uf))
+    if not tem_uf and len(sem_uf) == 1:
+        escolhidos.append(Membro(sem_uf[0], None))
     return sorted(escolhidos, key=lambda m: m.nome)
 
 
@@ -94,7 +103,7 @@ def ler_linhas(zf: zipfile.ZipFile, membro: str, encoding: str = "latin-1") -> I
         except StopIteration:
             return
         cab = [c.strip().strip('"').upper() for c in cab]
-        if "ANO_ELEICAO" not in cab:
+        if "ANO_ELEICAO" not in cab and "AA_ELEICAO" not in cab:
             raise LeituraError(f"{membro}: cabeçalho não reconhecido (sem ANO_ELEICAO). "
                                "Layout antigo sem cabeçalho não é suportado por este adaptador.")
         n = len(cab)
@@ -205,7 +214,11 @@ class Adaptador:
     medidas: tuple[str, ...]            # colunas somadas quando a chave se repete
     extras: tuple[str, ...]             # colunas não somadas (último valor)
     converter: Callable[[dict, Optional[str]], dict]
-    medida_reconciliacao: str
+    medida_reconciliacao: Optional[str]   # None: reconcilia pelo número de registros
+    # Arquivo "_BR.csv": "presidente" = votos para presidente de todas as UFs (tabelas de votos);
+    # "uf" = registros nacionais com SG_UF = 'BR' (ex.: candidatos a presidente, pesquisas nacionais).
+    modo_br: str = "presidente"
+    registra_eleicao: bool = True         # grava a dimensão eleicoes a partir das linhas
 
     @property
     def colunas(self) -> tuple[str, ...]:

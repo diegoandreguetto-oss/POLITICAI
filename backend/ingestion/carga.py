@@ -25,6 +25,7 @@ from typing import Optional
 import psycopg
 from psycopg import sql
 
+from . import conjuntos_extra  # noqa: F401  (registra os conjuntos adicionais)
 from .leitor import (ADAPTADORES, CARGO_PRESIDENTE, UF_PRESIDENTE, Adaptador, LinhaInvalida, eleicao_de, ler_linhas,
                      membros_csv, municipio_de)
 
@@ -94,18 +95,31 @@ def _carregar_membro(conn, ad: Adaptador, zf: zipfile.ZipFile, membro: str, uf: 
     return res
 
 
-def _escopo(uf: str, tem_br: bool, ufs_presidente: list[str]) -> tuple[sql.Composable, tuple]:
+def _escopo(modo: str, uf: Optional[str], tem_br: bool, ufs_lista: list[str]) -> tuple[sql.Composable, tuple]:
     """Parte da tabela que um arquivo substitui (depois de 'ano = %s')."""
-    if uf == UF_PRESIDENTE:
-        return sql.SQL("cd_cargo = %s and sg_uf = any(%s)"), (CARGO_PRESIDENTE, ufs_presidente)
-    if tem_br:
+    if modo == "presidente":
+        return sql.SQL("cd_cargo = %s and sg_uf = any(%s)"), (CARGO_PRESIDENTE, ufs_lista)
+    if modo == "nacional":
+        return sql.SQL("sg_uf = any(%s)"), (ufs_lista,)
+    if modo == "uf" and tem_br:
         return sql.SQL("sg_uf = %s and cd_cargo <> %s"), (uf, CARGO_PRESIDENTE)
     return sql.SQL("sg_uf = %s"), (uf,)
 
 
+def _modo(ad: Adaptador, uf: Optional[str]) -> str:
+    """'uf' (arquivo de uma UF), 'presidente' (arquivo _BR de votos), 'br' (registros com
+    SG_UF = 'BR') ou 'nacional' (arquivo único com todas as UFs)."""
+    if uf is None:
+        return "nacional"
+    if uf == UF_PRESIDENTE:
+        return "presidente" if ad.modo_br == "presidente" else "br"
+    return "uf"
+
+
 def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga,
               ufs: Optional[set[str]] = None, tem_br: bool = False) -> None:
-    presidente = uf == UF_PRESIDENTE
+    modo = _modo(ad, uf)
+    separa_presidente = tem_br and ad.modo_br == "presidente"
     ufs_vistas: set[str] = set()
     cols = ad.colunas
     conn.execute(sql.SQL("create temp table stage (like public.{} including defaults) on commit drop")
@@ -123,18 +137,18 @@ def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga,
             try:
                 if "__erro__" in row:
                     raise LinhaInvalida(row["__erro__"])
-                if presidente:
+                if modo in ("presidente", "nacional"):
                     sg = (row.get("SG_UF") or "").strip().upper()
                     if ufs and sg not in ufs:
                         res.linhas_lidas -= 1  # fora do filtro de UFs: não conta nem vai para quarentena
                         continue
                     rec = ad.converter(row, None)
-                    if rec["cd_cargo"] != CARGO_PRESIDENTE:
+                    if modo == "presidente" and rec["cd_cargo"] != CARGO_PRESIDENTE:
                         raise LinhaInvalida(f"arquivo BR com cargo {rec['cd_cargo']} (esperado presidente)")
                     ufs_vistas.add(rec["sg_uf"])
                 else:
                     rec = ad.converter(row, uf)
-                    if tem_br and rec["cd_cargo"] == CARGO_PRESIDENTE:
+                    if separa_presidente and rec.get("cd_cargo") == CARGO_PRESIDENTE:
                         raise LinhaInvalida("presidente fora do arquivo BR")
             except LinhaInvalida as exc:
                 res.linhas_quarentena += 1
@@ -147,14 +161,16 @@ def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga,
             cand = rec.pop("__candidato__", None)
             if cand:
                 candidatos[(cand["ano"], cand["sq_candidato"])] = cand
-            k = (rec["ano"], rec["cd_eleicao"])
-            if k not in eleicoes:
-                eleicoes[k] = eleicao_de(row)
+            if ad.registra_eleicao:
+                k = (rec["ano"], rec["cd_eleicao"])
+                if k not in eleicoes:
+                    eleicoes[k] = eleicao_de(row)
             mun = municipio_de(row)
             if mun and mun["cd_municipio_tse"] not in municipios:
                 municipios[mun["cd_municipio_tse"]] = mun
             anos.add(rec["ano"])
-            res.total_arquivo += rec[ad.medida_reconciliacao] or 0
+            if ad.medida_reconciliacao:
+                res.total_arquivo += rec[ad.medida_reconciliacao] or 0
             cp.write_row([rec.get(c) for c in cols])
             res.linhas_carregadas += 1
 
@@ -163,6 +179,8 @@ def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga,
             cur.executemany("""insert into public.ingestao_quarentena (carga_id, linha, motivo, conteudo)
                                values (%s, %s, %s, %s::jsonb)""", quarentena)
     if not anos:
+        if res.linhas_lidas == 0:
+            return  # arquivo vazio (ex.: "_BR" de eleição municipal) ou fora do filtro de UFs
         raise RuntimeError("Nenhuma linha válida no arquivo.")
     if len(anos) > 1:
         raise RuntimeError(f"Arquivo mistura anos: {sorted(anos)}")
@@ -171,28 +189,36 @@ def _executar(conn, ad: Adaptador, zf, membro, uf, res: ResultadoCarga,
 
     _upsert_dimensoes(conn, eleicoes, municipios, candidatos, res.carga_id)
 
-    # Substitui os dados anteriores deste conjunto/ano/UF (ou do presidente nas UFs do arquivo).
-    ufs_presidente = sorted(ufs if ufs else ufs_vistas) if presidente else []
-    filtro, params = _escopo(uf, tem_br, ufs_presidente)
+    chave = sql.SQL(", ").join(map(sql.Identifier, ad.chave))
+    if not ad.medida_reconciliacao:
+        # Sem medida numérica: reconcilia pelo número de registros distintos.
+        res.total_arquivo = conn.execute(
+            sql.SQL("select count(*) from (select distinct {} from stage) s").format(chave)).fetchone()[0]
+
+    # Substitui os dados anteriores deste conjunto/ano/UF (ou das UFs presentes no arquivo).
+    ufs_lista = sorted(ufs if ufs else ufs_vistas) if modo in ("presidente", "nacional") else []
+    filtro, params = _escopo(modo, uf, separa_presidente, ufs_lista)
     conn.execute(sql.SQL("delete from public.{} where ano = %s and ").format(sql.Identifier(ad.tabela)) + filtro,
                  (ano, *params))
-    agrega = [sql.SQL("sum({c})::int").format(c=sql.Identifier(c)) for c in ad.medidas]
+    agrega = [sql.SQL("sum({c})").format(c=sql.Identifier(c)) for c in ad.medidas]
     agrega += [sql.SQL("max({c})").format(c=sql.Identifier(c)) for c in ad.extras]
     conn.execute(
         sql.SQL("insert into public.{t} ({cols}, carga_id) select {chave}, {agrega}, %s from stage group by {chave}")
         .format(t=sql.Identifier(ad.tabela), cols=sql.SQL(", ").join(map(sql.Identifier, cols)),
-                chave=sql.SQL(", ").join(map(sql.Identifier, ad.chave)), agrega=sql.SQL(", ").join(agrega)),
+                chave=chave, agrega=sql.SQL(", ").join(agrega)),
         (res.carga_id,))
 
+    medida = (sql.SQL("coalesce(sum({}), 0)").format(sql.Identifier(ad.medida_reconciliacao))
+              if ad.medida_reconciliacao else sql.SQL("count(*)"))
     res.total_banco = conn.execute(
-        sql.SQL("select coalesce(sum({m}), 0) from public.{t} where ano = %s and ")
-        .format(m=sql.Identifier(ad.medida_reconciliacao), t=sql.Identifier(ad.tabela)) + filtro,
-        (ano, *params)).fetchone()[0]
+        sql.SQL("select {m} from public.{t} where ano = %s and ").format(m=medida, t=sql.Identifier(ad.tabela))
+        + filtro, (ano, *params)).fetchone()[0]
     if res.total_banco != res.total_arquivo:
         raise RuntimeError(f"Reconciliação falhou: arquivo={res.total_arquivo} banco={res.total_banco}")
 
     conn.execute("""update public.ingestao_cargas set status = 'substituida'
-                     where conjunto = %s and ano = %s and uf = %s and status = 'concluida' and id <> %s""",
+                     where conjunto = %s and ano = %s and uf is not distinct from %s and status = 'concluida'
+                       and id <> %s""",
                  (ad.conjunto, ano, uf, res.carga_id))
 
 
