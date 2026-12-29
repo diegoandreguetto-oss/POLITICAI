@@ -117,7 +117,11 @@ def buscar_candidatos(
             from public.candidatos c
            where c.ano = %(ano)s
              and (c.sg_uf = %(uf)s or c.sg_uf = 'BR')
-             and (%(eleicao)s::int is null or c.cd_eleicao = %(eleicao)s)
+             and (%(eleicao)s::int is null or c.cd_eleicao = %(eleicao)s
+                  -- quem foi ao 2º turno tem votos em dois códigos de eleição (um por turno)
+                  or exists (select 1 from public.votos_candidato_munzona e
+                              where e.ano = c.ano and e.sq_candidato = c.sq_candidato
+                                and e.cd_eleicao = %(eleicao)s and e.sg_uf = %(uf)s))
              and (%(cargo)s::int is null or c.cd_cargo = %(cargo)s)
              and (%(nome)s::text is null or c.nm_busca like %(nome)s)
              and (%(numero)s::int is null or c.nr_candidato = %(numero)s)
@@ -165,7 +169,12 @@ def painel_candidato(conn, uf: str, ano: int, sq_candidato: int) -> Optional[dic
     if not cand:
         return None
 
-    params = {"ano": ano, "sq": sq_candidato, "uf": uf, "eleicao": cand["cd_eleicao"], "cargo": cand["cd_cargo"]}
+    # O TSE usa um código de eleição por turno: considera todos em que o candidato teve votos.
+    eleicoes = conn.execute(
+        """select distinct cd_eleicao from public.votos_candidato_munzona
+            where ano = %s and sq_candidato = %s and sg_uf = %s""", (ano, sq_candidato, uf)).fetchall()
+    params = {"ano": ano, "sq": sq_candidato, "uf": uf, "cargo": cand["cd_cargo"],
+              "eleicoes": [e["cd_eleicao"] for e in eleicoes]}
 
     turnos = conn.execute(
         """
@@ -177,7 +186,7 @@ def painel_candidato(conn, uf: str, ano: int, sq_candidato: int) -> Optional[dic
         ), todos as (
           select nr_turno, sum(qt_votos_nominais)::bigint as votos_nominais_cargo
             from public.votos_candidato_munzona
-           where ano = %(ano)s and cd_eleicao = %(eleicao)s and cd_cargo = %(cargo)s and sg_uf = %(uf)s
+           where ano = %(ano)s and cd_eleicao = any(%(eleicoes)s) and cd_cargo = %(cargo)s and sg_uf = %(uf)s
              and cd_municipio_tse in (select cd_municipio_tse from public.votos_candidato_munzona
                                        where ano = %(ano)s and sq_candidato = %(sq)s and sg_uf = %(uf)s)
            group by nr_turno
@@ -199,7 +208,7 @@ def painel_candidato(conn, uf: str, ano: int, sq_candidato: int) -> Optional[dic
         ), cargo as (
           select nr_turno, cd_municipio_tse, sum(qt_votos_nominais)::bigint as total
             from public.votos_candidato_munzona
-           where ano = %(ano)s and cd_eleicao = %(eleicao)s and cd_cargo = %(cargo)s and sg_uf = %(uf)s
+           where ano = %(ano)s and cd_eleicao = any(%(eleicoes)s) and cd_cargo = %(cargo)s and sg_uf = %(uf)s
            group by nr_turno, cd_municipio_tse
         )
         select m.nr_turno, m.cd_municipio_tse, mt.nome as municipio, m.votos, c.total as votos_nominais_cargo,
@@ -221,9 +230,31 @@ def painel_candidato(conn, uf: str, ano: int, sq_candidato: int) -> Optional[dic
         params,
     ).fetchall()
 
+    # Candidatura indeferida ou cassada: o TSE a omite dos totais por município e zona, mas publica os
+    # votos digitados nas urnas, seção por seção. São mostrados à parte, sinalizados como não computados.
+    nao_computados = False
+    if not turnos:
+        por_mun = conn.execute(
+            """select v.nr_turno, v.cd_municipio_tse, mt.nome as municipio, sum(v.qt_votos)::bigint as votos,
+                      null::bigint as votos_nominais_cargo, null::numeric as pct_votos_nominais
+                 from public.votos_secao_cand v
+                 left join public.municipios_tse mt on mt.cd_municipio_tse = v.cd_municipio_tse
+                where v.ano = %(ano)s and v.sg_uf = %(uf)s and v.cd_cargo = %(cargo)s and v.nr_votavel = %(nr)s
+                  and v.sq_candidato = %(sq)s
+                group by 1, 2, 3 order by 1, 4 desc""", params | {"nr": cand["nr_candidato"]}).fetchall()
+        if por_mun:
+            nao_computados = True
+            municipios = por_mun
+            soma: dict[int, int] = {}
+            for m in por_mun:
+                soma[m["nr_turno"]] = soma.get(m["nr_turno"], 0) + m["votos"]
+            turnos = [{"nr_turno": t, "votos": v, "situacao": "votos não computados", "votos_nominais_cargo": None,
+                       "pct_votos_nominais": None} for t, v in sorted(soma.items())]
+
     return {
         "candidato": cand,
         "escopo_uf": uf,
+        "votos_nao_computados": nao_computados,
         "observacao": (
             "Totais e percentuais consideram somente votos apurados na UF do usuário. "
             "Percentual = votos do candidato / votos nominais de todos os candidatos do mesmo cargo "

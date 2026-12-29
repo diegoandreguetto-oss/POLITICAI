@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Protegido, useMe } from "@/components/Sessao";
+import { Foto, useFotos } from "@/components/Foto";
 import { apiGet, baixarRelatorio, fmt } from "@/lib/api";
 
 type Aba = "candidatos" | "ranking" | "partidos" | "totais";
@@ -160,6 +161,7 @@ function linkCandidato(ano: any, sq: any, escopo: Record<string, string>) {
 }
 
 function TabelaCandidatos({ d, pagina, ir, escopo }: any) {
+  const fotos = useFotos(d.itens[0]?.ano ?? null, d.itens.map((c: any) => c.sq_candidato), escopo.uf);
   return (
     <div className="cartao">
       <p className="pequeno">Votos do turno {d.turno} apurados na UF {d.escopo_uf}.</p>
@@ -167,7 +169,7 @@ function TabelaCandidatos({ d, pagina, ir, escopo }: any) {
         <thead><tr><th>Nome de urna</th><th>Número</th><th>Partido</th><th>Cargo</th><th>Unidade</th><th className="num">Votos na UF</th><th>Situação</th></tr></thead>
         <tbody>{d.itens.map((c: any) => (
           <tr key={c.sq_candidato}>
-            <td><Link href={linkCandidato(c.ano, c.sq_candidato, escopo)}>{c.nm_urna_candidato}</Link></td>
+            <td><Link className="com-foto" href={linkCandidato(c.ano, c.sq_candidato, escopo)}><Foto src={fotos[c.sq_candidato]} nome={c.nm_urna_candidato} />{c.nm_urna_candidato}</Link></td>
             <td>{c.nr_candidato}</td><td>{c.sg_partido}</td><td>{c.ds_cargo}</td><td>{c.nm_ue || c.sg_ue}</td>
             <td className="num">{fmt(c.votos)}</td><td>{c.situacao || "–"}</td>
           </tr>))}
@@ -179,6 +181,7 @@ function TabelaCandidatos({ d, pagina, ir, escopo }: any) {
 }
 
 function TabelaRanking({ d, pagina, ir, ano, escopo }: any) {
+  const fotos = useFotos(ano, d.itens.map((i: any) => i.sq_candidato), escopo.uf);
   const max = Math.max(1, ...d.itens.map((i: any) => Number(i.votos)));
   return (
     <div className="cartao">
@@ -188,7 +191,7 @@ function TabelaRanking({ d, pagina, ir, ano, escopo }: any) {
         <tbody>{d.itens.map((i: any) => (
           <tr key={i.sq_candidato}>
             <td>{i.posicao}</td>
-            <td><Link href={linkCandidato(ano, i.sq_candidato, escopo)}>{i.nm_urna_candidato}</Link></td>
+            <td><Link className="com-foto" href={linkCandidato(ano, i.sq_candidato, escopo)}><Foto src={fotos[i.sq_candidato]} nome={i.nm_urna_candidato} />{i.nm_urna_candidato}</Link></td>
             <td>{i.nr_candidato}</td><td>{i.sg_partido}</td><td className="num">{fmt(i.votos)}</td>
             <td className="num">{i.pct_votos_nominais ?? "–"}</td>
             <td><div className="barra" style={{ width: `${(100 * Number(i.votos)) / max}%` }} /></td>

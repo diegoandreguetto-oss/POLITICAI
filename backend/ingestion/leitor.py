@@ -314,17 +314,6 @@ def _detalhe_munzona(row: dict, uf: Optional[str]) -> dict:
     return base
 
 
-def _secao(row: dict, uf: Optional[str]) -> dict:
-    base = _comum(row, uf)
-    base |= {
-        "nr_secao": _int(row, "NR_SECAO", minimo=1),
-        "nr_local_votacao": _int(row, "NR_LOCAL_VOTACAO", obrigatorio=False),
-        "nr_votavel": _int(row, "NR_VOTAVEL", minimo=1),
-        "qt_votos": _int(row, "QT_VOTOS", minimo=0),
-    }
-    return base
-
-
 _CHAVE_MUNZONA = ("ano", "cd_eleicao", "nr_turno", "sg_uf", "cd_municipio_tse", "nr_zona", "cd_cargo")
 
 ADAPTADORES: dict[str, Adaptador] = {
@@ -338,8 +327,4 @@ ADAPTADORES: dict[str, Adaptador] = {
         "detalhe_votacao_munzona", "detalhe_votacao_munzona", _CHAVE_MUNZONA,
         ("qt_aptos", "qt_comparecimento", "qt_abstencoes", "qt_votos_nominais", "qt_votos_legenda",
          "qt_votos_brancos", "qt_votos_nulos"), (), _detalhe_munzona, "qt_comparecimento"),
-    "votacao_secao": Adaptador(
-        "votacao_secao", "votos_secao",
-        ("ano", "cd_eleicao", "nr_turno", "sg_uf", "cd_municipio_tse", "nr_zona", "nr_secao", "cd_cargo",
-         "nr_votavel"), ("qt_votos",), ("nr_local_votacao",), _secao, "qt_votos"),
 }

@@ -24,14 +24,15 @@ consulta dados dessa UF (garantido na API **e** no PostgreSQL com RLS).
 | Relatórios CSV/XLSX/PDF com UF, filtros, fonte e data | sim | sim | não | não |
 | Administração (usuários, bloqueio, troca de UF, auditoria, cargas) | sim | sim (API) | não | não |
 | Ingestão TSE munzona (candidato, partido, detalhe), presidente (arquivo `_BR`), seção; IBGE | sim | **sim, com os arquivos oficiais** do TSE/IBGE (29/12/2026): todos os anos 2012–2026 para o PR, somas do arquivo = somas do banco, conferido com resultados públicos (ex.: Curitiba 2024, presidente 2022 no PR); carga nacional completa ainda não rodada | não | não |
+| Detalhamento candidato > município > bairro > local > seção, ficha e foto do candidato | sim | **sim, com arquivos oficiais** (29/12/2026): votos por seção do PR 2012–2026 e de presidente em todo o país, locais de votação de todo o país 2012–2026, fotos de amostra (PR, AC, RR, BR); carga nacional completa ainda não rodada. O bairro é o do endereço do local de votação no cadastro do TSE | não | não |
 | Candidaturas e bens declarados (sem CPF/título/e-mail), perfil do eleitorado, comparecimento por perfil, pesquisas eleitorais registradas | sim | **sim, com os arquivos oficiais** do PR, 2012–2026 (eleitorado/comparecimento: 2012, 2018, 2022, 2024), somas reconciliadas | não | não |
 | Prestação de contas de candidatos: receitas e despesas contratadas linha a linha (sem CPF de pessoa física), layouts 2012–2016 e 2018+ | sim | **sim, com os arquivos oficiais** do PR: 2012, 2014, 2016, 2020, 2022, 2024, 2026 (2018 usa o mesmo layout de 2020+, não testado à parte) | não | não |
 | Modo banco local (Oracle): espelho de `auth.users`, migrações versionadas (`backend/migrar.py --local`), dono sem superusuário | sim | sim (testes automatizados) | — | não |
 | Instalador (`deploy/servidor/instalar.sh`): Postgres, API, site, Caddy, serviços, backup diário; notebook (tampa fechada, swap), Tailscale/Cloudflare/domínio/local | sim | sim, em Ubuntu 24.04 simulado no modo local: migrações, build, site e `/api` respondendo pelo Caddy; configs de túnel e domínio validadas. Notebook real, Tailscale, Cloudflare, HTTPS e systemd **não** testados | — | não |
 | CI (GitHub Actions) | sim | — | — | — |
 
-**Ainda não feito:** telas para os novos conjuntos (candidaturas, bens, eleitorado, pesquisas: os dados já ficam no banco com RLS por UF), boletins de urna (repetem os votos por seção), mapas, comparação histórica, bairros (só com fonte geográfica verificável),
-locais de votação, painel partidário dedicado, testes de interface automatizados, monitoramento/alertas.
+**Ainda não feito:** telas de eleitorado e pesquisas eleitorais (os dados já ficam no banco com RLS por UF), boletins de urna (repetem os votos por seção), mapas, comparação histórica,
+painel partidário dedicado, testes de interface automatizados, monitoramento/alertas.
 A modelagem de presidente considera apenas votos apurados na UF do usuário (votos no exterior, UF `ZZ`,
 só para administradores).
 

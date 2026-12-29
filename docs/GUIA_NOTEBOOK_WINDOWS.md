@@ -16,7 +16,7 @@ POLITIC AI. Não precisa saber programar: é copiar e colar comandos. Leva uma t
 | Item | Detalhe |
 |---|---|
 | Notebook | Processador de 64 bits (quase todos de 2010 para cá). Mínimo 2 GB de memória; **4 GB ou mais** recomendado |
-| Disco | Mínimo 60 GB livres; **120 GB ou mais** para carregar o Brasil inteiro (os dados ocupam 30 a 40 GB). SSD deixa tudo bem mais rápido |
+| Disco | Mínimo 60 GB livres; **120 GB ou mais** para carregar o Brasil inteiro (os dados ocupam cerca de 45 a 60 GB, com votos por seção e fotos, e a carga usa até uns 15 GB temporários). SSD deixa tudo bem mais rápido |
 | Pendrive | 8 GB ou mais (também será apagado) |
 | Outro computador com Windows | Para preparar o pendrive e depois comandar o servidor |
 | Internet | De preferência **cabo de rede** ligado ao roteador; Wi-Fi também funciona |

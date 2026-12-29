@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from . import detalhe as det
 from . import queries as q
 from .auth import AuthError, AuthUser, SupabaseTokenVerifier, TokenVerifier
 from .config import Settings, get_settings
@@ -234,6 +235,30 @@ def create_app(settings: Optional[Settings] = None,
             raise HTTPException(404, "Candidato não encontrado no seu escopo.")
         return painel
 
+    @app.get("/candidatos/{ano}/{sq_candidato}/ficha")
+    def candidato_ficha(ano: int, sq_candidato: int, conn=Depends(conexao), uf: str = Depends(escopo_uf)):
+        ficha = det.ficha(conn, uf, ano, sq_candidato)
+        if ficha is None:
+            raise HTTPException(404, "Candidato não encontrado no seu escopo.")
+        return ficha
+
+    @app.get("/candidatos/{ano}/{sq_candidato}/detalhe")
+    def candidato_detalhe(
+        ano: int, sq_candidato: int, cd_municipio: int, nivel: str = Query("bairro", pattern="^(bairro|local|secao)$"),
+        turno: int = Query(1, ge=1, le=2), bairro: Optional[str] = Query(None, max_length=200),
+        zona: Optional[int] = Query(None, ge=0, le=9999), nr_local: Optional[int] = Query(None, ge=0, le=999999),
+        ordem: int = Query(1, ge=1, le=99), conn=Depends(conexao), uf: str = Depends(escopo_uf),
+    ):
+        dados = det.detalhe(conn, uf, ano, sq_candidato, turno, cd_municipio, nivel, bairro, zona, nr_local, ordem)
+        if dados is None:
+            raise HTTPException(404, "Candidato não encontrado no seu escopo.")
+        return dados
+
+    @app.get("/fotos")
+    def fotos(ano: int = Query(..., ge=2012, le=2100), sqs: str = Query(..., max_length=4000),
+              conn=Depends(conexao), uf: str = Depends(escopo_uf)):
+        return det.fotos(conn, uf, ano, sqs)
+
     @app.get("/ranking")
     def ranking(ano: int, cd_eleicao: int, cd_cargo: int, turno: int = Query(1, ge=1, le=2),
                 cd_municipio: Optional[int] = None, partido: Optional[str] = Query(None, max_length=20),
@@ -260,6 +285,7 @@ def create_app(settings: Optional[Settings] = None,
         cd_eleicao: Optional[int] = None, cd_cargo: Optional[int] = None,
         turno: int = Query(1, ge=1, le=2), cd_municipio: Optional[int] = None,
         partido: Optional[str] = Query(None, max_length=20), sq_candidato: Optional[int] = None,
+        nivel: str = Query("secao", pattern="^(bairro|local|secao)$"),
         conn=Depends(conexao), uf: str = Depends(escopo_uf),
     ):
         meta = {"UF (escopo autorizado)": uf, "Ano": ano, "Eleição (código TSE)": cd_eleicao,
@@ -302,8 +328,28 @@ def create_app(settings: Optional[Settings] = None,
                 ("pct_votos_nominais", "% dos votos nominais")], painel["municipios"],
                 meta | {"Observação": painel["observacao"]})
             conjunto = "votacao_candidato_munzona"
+        elif tipo == "detalhe":
+            if sq_candidato is None or cd_municipio is None:
+                raise HTTPException(400, "Informe sq_candidato e cd_municipio.")
+            dados = det.detalhe(conn, uf, ano, sq_candidato, turno, cd_municipio, nivel)
+            if dados is None:
+                raise HTTPException(404, "Candidato não encontrado no seu escopo.")
+            c = det.candidato(conn, uf, ano, sq_candidato)
+            colunas = {
+                "bairro": [("bairro", "Bairro"), ("locais", "Locais"), ("secoes", "Seções")],
+                "local": [("bairro", "Bairro"), ("nm_local", "Local de votação"), ("ds_endereco", "Endereço"),
+                          ("nr_zona", "Zona"), ("secoes", "Seções")],
+                "secao": [("bairro", "Bairro"), ("nm_local", "Local de votação"), ("nr_zona", "Zona"),
+                          ("nr_secao", "Seção"), ("aptos", "Eleitores aptos")],
+            }[nivel]
+            rotulo = {"bairro": "bairro", "local": "local de votação", "secao": "seção"}[nivel]
+            rel = Relatorio(f"{c['nm_urna_candidato']} ({c['sg_partido']}): votos por {rotulo}",
+                            colunas + [("votos", "Votos"), ("votos_nominais_cargo", "Votos nominais do cargo"),
+                                       ("pct_votos_nominais", "% dos votos nominais")],
+                            dados["itens"], meta | {"Observação": dados["observacao"]})
+            conjunto = "votacao_secao"
         else:
-            raise HTTPException(404, "Tipo de relatório desconhecido (ranking, partidos, candidato).")
+            raise HTTPException(404, "Tipo de relatório desconhecido (ranking, partidos, candidato, detalhe).")
 
         atualizacao = q.data_atualizacao(conn, conjunto, ano)
         rel.metadados["Dados atualizados em"] = (

@@ -30,6 +30,8 @@ CONJUNTOS = {
     "votacao_partido_munzona": "Votação em partido por município e zona",
     "detalhe_votacao_munzona": "Detalhe da apuração por município e zona",
     "votacao_secao": "Votação por seção eleitoral",
+    "eleitorado_local_votacao": "Locais de votação (endereço, bairro, coordenadas e seções)",
+    "foto_cand": "Fotos oficiais dos candidatos",
     "consulta_cand": "Candidatos (cadastro, sem CPF/título/e-mail)",
     "bem_candidato": "Bens declarados de candidatos",
     "perfil_eleitorado": "Perfil do eleitorado",
@@ -38,11 +40,14 @@ CONJUNTOS = {
     "receitas_candidatos": "Prestação de contas: receitas de candidatos",
     "despesas_candidatos": "Prestação de contas: despesas contratadas de candidatos",
 }
+# Publicados em um arquivo por UF (e "BR" para presidente, nas eleições gerais).
+POR_UF = ("votacao_secao", "foto_cand")
 CONTAS = ("receitas_candidatos", "despesas_candidatos")
 
 # Conjunto do catálogo CKAN (dadosabertos.tse.jus.br) em que cada arquivo é publicado.
 PACOTE_CKAN = {
     "consulta_cand": "candidatos", "bem_candidato": "candidatos",
+    "foto_cand": "candidatos", "eleitorado_local_votacao": "eleitorado",
     "perfil_eleitorado": "eleitorado", "perfil_comparecimento_abstencao": "comparecimento-e-abstencao",
     "pesquisa_eleitoral": "pesquisas-eleitorais",
     "receitas_candidatos": "prestacao-de-contas-eleitorais", "despesas_candidatos": "prestacao-de-contas-eleitorais",
@@ -55,8 +60,12 @@ GRUPOS = {
     "eleitorado": ("perfil_eleitorado", "perfil_comparecimento_abstencao"),
     "pesquisas": ("pesquisa_eleitoral",),
     "contas": CONTAS,
+    "secoes": ("eleitorado_local_votacao", "votacao_secao"),
+    "fotos": ("foto_cand",),
 }
-GRUPOS["todos"] = tuple(c for g in ("resultados", "candidatos", "eleitorado", "pesquisas", "contas")
+UFS_BRASIL = ("AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI",
+              "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO")
+GRUPOS["todos"] = tuple(c for g in ("resultados", "candidatos", "eleitorado", "pesquisas", "contas", "secoes", "fotos")
                         for c in GRUPOS[g])
 
 
@@ -72,6 +81,15 @@ def validar_url(url: str) -> str:
     return url
 
 
+def ufs_publicadas(ano: int, ufs: Optional[set[str]] = None) -> list[str]:
+    """UFs com arquivo próprio nos conjuntos POR_UF. Eleição municipal não tem DF nem BR; o voto
+    para presidente (inclusive no exterior) fica no arquivo BR."""
+    geral = ano % 4 == 2
+    todas = [u for u in UFS_BRASIL if geral or u != "DF"]
+    escolhidas = [u for u in todas if not ufs or u in ufs]
+    return escolhidas + (["BR"] if geral else [])
+
+
 def url_padrao(conjunto: str, ano: int, uf: Optional[str] = None) -> str:
     if conjunto not in CONJUNTOS:
         raise FonteError(f"Conjunto desconhecido: {conjunto}")
@@ -79,6 +97,13 @@ def url_padrao(conjunto: str, ano: int, uf: Optional[str] = None) -> str:
         if not uf:
             raise FonteError("votacao_secao é publicado por UF: informe a UF.")
         return f"{CDN_BASE}/votacao_secao/votacao_secao_{ano}_{uf.upper()}.zip"
+    if conjunto == "foto_cand":
+        if not uf:
+            raise FonteError("foto_cand é publicado por UF: informe a UF.")
+        base = CDN_BASE.rsplit("/", 1)[0]
+        return f"{base}/eleicoes/eleicoes{ano}/fotos/foto_cand{ano}_{uf.upper()}_div.zip"
+    if conjunto == "eleitorado_local_votacao":
+        return f"{CDN_BASE}/eleitorado_locais_votacao/eleitorado_local_votacao_{ano}.zip"
     if conjunto in CONTAS:
         # Receitas e despesas vêm no mesmo ZIP, cujo nome mudou ao longo dos anos.
         nome = {2012: "prestacao_final_2012", 2014: "prestacao_final_2014", 2016: "prestacao_contas_final_2016"}.get(
