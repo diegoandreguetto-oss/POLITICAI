@@ -112,7 +112,7 @@ Na primeira vez, digite `yes` e depois a senha do Ubuntu (ela não aparece enqua
    Por ser um notebook, o instalador também:
    - faz o notebook **continuar ligado com a tampa fechada** e nunca suspender;
    - cria 4 GB de memória virtual (swap) se tiver menos de 6 GB de memória;
-   - avisa se o disco tiver menos de 60 GB livres.
+   - avisa se o disco tiver menos de 100 GB livres.
 
    No fim deve aparecer `API: OK`, `Site: OK` e o **endereço do site**.
    Pode rodar o instalador de novo sem medo: ele reaproveita as respostas.
