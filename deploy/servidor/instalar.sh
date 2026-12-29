@@ -84,8 +84,9 @@ MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
 LIVRE_GB="$(df -BG --output=avail "${REPO_DIR}" | tail -1 | tr -dc 0-9)"
 echo "Máquina: ${ARQ}, ${MEM_MB} MB de memória, ${LIVRE_GB} GB livres no disco."
 (( MEM_MB >= 1800 )) || erro "Pouca memória (${MEM_MB} MB). O mínimo é 2 GB; o recomendado, 4 GB ou mais."
-if (( LIVRE_GB < 60 )); then
-  echo "ATENÇÃO: só ${LIVRE_GB} GB livres. Todos os dados do TSE (Brasil, 2012-2026) devem ocupar 30 a 40 GB."
+if (( LIVRE_GB < 100 )); then
+  echo "ATENÇÃO: só ${LIVRE_GB} GB livres. Todos os dados do TSE (Brasil, 2012-2026, com votos por seção)"
+  echo "         devem ocupar 45 a 60 GB no banco, mais uns 15 GB temporários durante a carga."
   echo "         Dá para instalar e carregar só algumas UFs, mas a carga completa pode não caber."
 fi
 
